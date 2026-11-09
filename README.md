@@ -1,0 +1,121 @@
+# wifi-recon-audit
+
+A portable, Python toolkit for auditing a Wi-Fi network **you own or are
+explicitly authorized to assess** — map the connected devices, fingerprint
+them, flag the security cameras, and check those cameras for the weak defaults
+(no password, factory credentials) that expose a home to the internet.
+
+It is built as a **template**: nothing is hard-coded to one network, so you can
+clone it, point it at your own LAN, and get an instant inventory and report.
+
+---
+
+## ⚠️ Authorization and scope
+
+This tool does active network reconnaissance and, in later phases, probes
+devices. **Only run it against a network and devices that are yours, or that the
+owner has given you explicit permission to test.** Scanning or accessing someone
+else's network or cameras without authorization is illegal in most jurisdictions
+and is not something this project supports or documents.
+
+On first use against a given subnet the tool shows this notice and records your
+acknowledgement locally (`~/.wifirecon/authorization.json`) with your username,
+host and the scope you declared. A copy you hand to someone else carries **none**
+of your authorization — each operator accepts responsibility for their own
+network. This is deliberate: it keeps the "whose network is this" question in
+front of whoever runs it.
+
+If you share the repo, keep this section intact.
+
+---
+
+## Install
+
+```bash
+git clone <your-private-remote> wifi-recon-audit
+cd wifi-recon-audit
+python -m venv .venv
+# Windows: .venv\Scripts\activate   |   Linux/macOS: source .venv/bin/activate
+pip install -r requirements.txt     # or: pip install -e ".[active]"
+```
+
+Passive discovery (reading the OS ARP cache) works on the standard library
+alone. The **active ARP sweep** needs `scapy` plus raw-socket privileges:
+
+- **Windows:** install [Npcap](https://npcap.com/) and run the terminal **as
+  Administrator**.
+- **Linux/macOS:** run with `sudo`, or grant the capability once:
+  `sudo setcap cap_net_raw+ep $(readlink -f $(which python))`.
+
+Without those, the tool automatically falls back to passive mode and tells you.
+
+## Usage
+
+```bash
+# Phase 1 — inventory the local subnet (auto-detected /24)
+python -m wifirecon discover
+
+# Scan a specific range, write a Markdown report
+python -m wifirecon discover --subnet 192.168.1.0/24 -o reports/home.md
+
+# No privileges / no Npcap? Read the ARP table only, send no packets:
+python -m wifirecon discover --passive
+
+# JSON for piping into other tools
+python -m wifirecon discover --json
+```
+
+`--yes` records authorization without the interactive prompt, for your own
+unattended runs. It never widens scope on its own.
+
+### Vendor identification (optional)
+
+MAC-to-vendor uses a small built-in table of common camera/IoT makers. For full
+coverage, download the IEEE OUI registry and point the tool at it:
+
+```bash
+# any copy of the IEEE "oui.txt"
+export WIFIRECON_OUI=/path/to/oui.txt     # Windows: set WIFIRECON_OUI=...\oui.txt
+```
+
+## Roadmap
+
+The toolkit is built in phases; each attaches as its own subcommand.
+
+| Phase | What | Status |
+|-------|------|--------|
+| 1 | **Discovery** — ARP sweep / ARP-table, IP·MAC·vendor, reverse-DNS | ✅ done |
+| 2 | **Fingerprinting** — mDNS/Bonjour, SSDP/UPnP, DHCP option-55 → device type | planned |
+| 3 | **Camera hunting** — probe RTSP/ONVIF/vendor ports to isolate cameras | planned |
+| 4 | **RSSI proximity** — live signal meter to locate a device by walking around | planned |
+| 5 | **Security audit** — test default RTSP paths & factory credentials on *your* cameras, save a proof snapshot | planned |
+
+Phase 5 is the point of the whole exercise: finding, on your own network, the
+cameras that would let a stranger watch your house — so you can fix them (change
+the password, disable cloud/P2P, segment the IoT VLAN).
+
+## Architecture
+
+```
+wifirecon/
+  consent.py     authorization gate (per-scope, per-machine record)
+  net.py         subnet / interface detection (no hard-coded ranges)
+  discovery.py   Phase 1: Host records from an active sweep or the ARP table
+  oui.py         MAC → vendor, with randomized-MAC detection
+  report.py      Markdown / JSON output, reverse-DNS
+  cli.py         argparse command line
+tests/           unit tests (pure logic; no network or privileges needed)
+```
+
+Design choices:
+
+- **Standard library first.** It runs and reports with zero dependencies; scapy
+  and the Phase 2–5 libraries are optional extras you add when you need them.
+- **One `Host` record** flows through every phase, so later phases just add
+  labels and open ports to what discovery found.
+- **Reports never auto-commit.** `.gitignore` excludes `reports/` and `*.report.*`
+  so you don't accidentally publish a network inventory.
+
+## License
+
+MIT — see [LICENSE](LICENSE).

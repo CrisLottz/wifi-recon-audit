@@ -1,0 +1,14 @@
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+*.egg-info/
+.pytest_cache/
+
+# Scan output and local secrets — never commit someone's network inventory.
+*.report.json
+*.report.md
+reports/
+/oui.txt
+wifirecon/__pycache__/
+tests/__pycache__/

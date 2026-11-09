@@ -1,0 +1,6 @@
+# Core discovery works on the standard library alone (passive ARP-table mode).
+# The active sweep and later phases use these optional extras:
+scapy>=2.5.0          # active ARP sweep (needs Npcap on Windows, root on Linux)
+# zeroconf>=0.132.0   # Phase 2: mDNS/Bonjour service discovery
+# onvif-zeep>=0.2.12  # Phase 5: ONVIF camera interrogation
+# opencv-python>=4.9  # Phase 5: grab a verification frame from an RTSP stream
