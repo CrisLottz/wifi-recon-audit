@@ -2,7 +2,7 @@ import json
 import unittest
 from unittest import mock
 
-from wifirecon import oui, report, net
+from wifirecon import oui, report, net, fingerprint
 from wifirecon.discovery import Host, _normalize_mac, arp_table
 
 
@@ -75,6 +75,33 @@ class TestReport(unittest.TestCase):
 class TestNet(unittest.TestCase):
     def test_hosts_count(self):
         self.assertEqual(len(net.hosts("192.168.1.0/30")), 2)
+
+
+class TestFingerprint(unittest.TestCase):
+    def test_infer_camera_from_server(self):
+        dtype, label = fingerprint.infer_device("Hikvision-Webs", "", "")
+        self.assertIn("Hikvision", dtype)
+        self.assertEqual(label, "camera?")
+
+    def test_infer_chromecast_no_label(self):
+        dtype, label = fingerprint.infer_device("", "_googlecast._tcp.local.")
+        self.assertEqual(dtype, "Chromecast / Google")
+        self.assertEqual(label, "")
+
+    def test_infer_unknown(self):
+        self.assertEqual(fingerprint.infer_device("something random"), ("", ""))
+
+    def test_parse_headers(self):
+        raw = b"HTTP/1.1 200 OK\r\nSERVER: Linux UPnP/1.0 Hikvision\r\nST: ssdp:all\r\n\r\n"
+        h = fingerprint._parse_headers(raw)
+        self.assertEqual(h["st"], "ssdp:all")
+        self.assertIn("hikvision", h["server"].lower())
+
+    def test_apply_dedupes(self):
+        host = Host(ip="1.1.1.1", mac="x")
+        fingerprint._apply(host, "IP camera (Dahua)", "camera?")
+        fingerprint._apply(host, "IP camera (Dahua)", "camera?")
+        self.assertEqual(host.labels, ["IP camera (Dahua)", "camera?"])
 
 
 if __name__ == "__main__":

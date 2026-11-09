@@ -58,6 +58,9 @@ python -m wifirecon discover
 # Scan a specific range, write a Markdown report
 python -m wifirecon discover --subnet 192.168.1.0/24 -o reports/home.md
 
+# Phase 2 — discover, then identify device types (SSDP/UPnP + mDNS)
+python -m wifirecon fingerprint -o reports/home.md
+
 # No privileges / no Npcap? Read the ARP table only, send no packets:
 python -m wifirecon discover --passive
 
@@ -85,7 +88,7 @@ The toolkit is built in phases; each attaches as its own subcommand.
 | Phase | What | Status |
 |-------|------|--------|
 | 1 | **Discovery** — ARP sweep / ARP-table, IP·MAC·vendor, reverse-DNS | ✅ done |
-| 2 | **Fingerprinting** — mDNS/Bonjour, SSDP/UPnP, DHCP option-55 → device type | planned |
+| 2 | **Fingerprinting** — SSDP/UPnP + mDNS/Bonjour → device type & friendly name | ✅ done |
 | 3 | **Camera hunting** — probe RTSP/ONVIF/vendor ports to isolate cameras | planned |
 | 4 | **RSSI proximity** — live signal meter to locate a device by walking around | planned |
 | 5 | **Security audit** — test default RTSP paths & factory credentials on *your* cameras, save a proof snapshot | planned |
