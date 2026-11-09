@@ -12,6 +12,7 @@ import sys
 from . import __version__, consent, net, report
 from .discovery import discover
 from . import fingerprint
+from . import cameras
 
 
 def _cmd_discover(args):
@@ -62,6 +63,37 @@ def _cmd_fingerprint(args):
         print(text)
 
 
+def _cmd_cameras(args):
+    scope = args.subnet or net.local_subnet()
+    if not scope:
+        sys.exit("Could not detect a local subnet; pass one with --subnet.")
+    try:
+        consent.ensure_authorized(scope, assume_yes=args.yes)
+    except PermissionError as exc:
+        sys.exit(str(exc))
+
+    hosts, method = discover(scope, active=not args.passive, timeout=args.timeout)
+    if args.fingerprint:
+        hosts, fp_note = fingerprint.enrich(hosts, timeout=args.mdns_timeout,
+                                            scope=scope)
+        method = f"{method}; {fp_note}"
+    hosts, cam_note = cameras.hunt(hosts, timeout=args.port_timeout,
+                                   workers=args.workers,
+                                   onvif_timeout=args.onvif_timeout, scope=scope)
+    method = f"{method}; {cam_note}"
+    if not args.no_resolve:
+        report.resolve_hostnames(hosts)
+
+    text = (report.to_json if args.json else report.to_markdown)(
+        hosts, scope=scope, method=method)
+    if args.output:
+        with open(args.output, "w", encoding="utf-8") as fh:
+            fh.write(text)
+        print(f"Wrote {len(hosts)} hosts to {args.output}. {cam_note}")
+    else:
+        print(text)
+
+
 def build_parser():
     p = argparse.ArgumentParser(prog="wifirecon",
                                 description="Audit a Wi-Fi network you own or are "
@@ -101,6 +133,31 @@ def build_parser():
     f.add_argument("-y", "--yes", action="store_true",
                    help="record authorization without prompting (own networks)")
     f.set_defaults(func=_cmd_fingerprint)
+
+    c = sub.add_parser("cameras",
+                       help="Phase 3: find cameras by their ports and ONVIF reply")
+    c.add_argument("--subnet", help="CIDR to scan (default: auto-detected /24)")
+    c.add_argument("--passive", action="store_true",
+                   help="read the ARP table only for discovery; send no ARP")
+    c.add_argument("--timeout", type=float, default=2.0,
+                   help="ARP sweep timeout in seconds (default: 2)")
+    c.add_argument("--port-timeout", type=float, default=1.0,
+                   help="TCP connect timeout per port in seconds (default: 1)")
+    c.add_argument("--onvif-timeout", type=float, default=3.0,
+                   help="ONVIF WS-Discovery listen window in seconds (default: 3)")
+    c.add_argument("--workers", type=int, default=20,
+                   help="concurrent port probes per host (default: 20)")
+    c.add_argument("--fingerprint", action="store_true",
+                   help="also run Phase 2 (SSDP/mDNS) for extra device hints")
+    c.add_argument("--mdns-timeout", type=float, default=3.0,
+                   help="SSDP/mDNS window when --fingerprint is used (default: 3)")
+    c.add_argument("--no-resolve", action="store_true",
+                   help="skip reverse-DNS hostname lookups")
+    c.add_argument("--json", action="store_true", help="output JSON, not Markdown")
+    c.add_argument("-o", "--output", help="write to a file instead of stdout")
+    c.add_argument("-y", "--yes", action="store_true",
+                   help="record authorization without prompting (own networks)")
+    c.set_defaults(func=_cmd_cameras)
     return p
 
 

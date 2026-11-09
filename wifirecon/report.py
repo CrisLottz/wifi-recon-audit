@@ -35,12 +35,21 @@ def to_markdown(hosts, *, scope="", method=""):
     if method:
         lines.append(f"- **Discovery:** {method}")
     lines.append(f"- **Hosts found:** {len(hosts)}")
-    lines += ["", "| IP | MAC | Vendor | Hostname | Labels |",
-              "|----|-----|--------|----------|--------|"]
-    for h in hosts:
-        labels = ", ".join(h.labels)
-        lines.append(f"| {h.ip} | `{h.mac}` | {h.vendor or '—'} | "
-                     f"{h.hostname or '—'} | {labels or '—'} |")
+    show_ports = any(h.open_ports for h in hosts)
+    if show_ports:
+        lines += ["", "| IP | MAC | Vendor | Hostname | Open ports | Labels |",
+                  "|----|-----|--------|----------|------------|--------|"]
+        for h in hosts:
+            ports = ", ".join(str(p) for p in h.open_ports)
+            lines.append(f"| {h.ip} | `{h.mac or '—'}` | {h.vendor or '—'} | "
+                         f"{h.hostname or '—'} | {ports or '—'} | "
+                         f"{', '.join(h.labels) or '—'} |")
+    else:
+        lines += ["", "| IP | MAC | Vendor | Hostname | Labels |",
+                  "|----|-----|--------|----------|--------|"]
+        for h in hosts:
+            lines.append(f"| {h.ip} | `{h.mac or '—'}` | {h.vendor or '—'} | "
+                         f"{h.hostname or '—'} | {', '.join(h.labels) or '—'} |")
     return "\n".join(lines) + "\n"
 
 

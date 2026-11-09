@@ -2,7 +2,7 @@ import json
 import unittest
 from unittest import mock
 
-from wifirecon import oui, report, net, fingerprint
+from wifirecon import oui, report, net, fingerprint, cameras
 from wifirecon.discovery import Host, _normalize_mac, arp_table
 
 
@@ -75,6 +75,49 @@ class TestReport(unittest.TestCase):
 class TestNet(unittest.TestCase):
     def test_hosts_count(self):
         self.assertEqual(len(net.hosts("192.168.1.0/30")), 2)
+
+
+class TestCameras(unittest.TestCase):
+    def test_classify_rtsp_is_likely(self):
+        score, vendor = cameras._classify([554])
+        self.assertGreaterEqual(score, cameras.LIKELY_THRESHOLD)
+        self.assertEqual(vendor, "")
+
+    def test_classify_dahua_port_names_vendor(self):
+        score, vendor = cameras._classify([37777, 554])
+        self.assertEqual(vendor, "Dahua")
+        self.assertGreaterEqual(score, cameras.LIKELY_THRESHOLD)
+
+    def test_classify_lone_http_not_camera(self):
+        score, _ = cameras._classify([80])
+        self.assertLess(score, cameras.LIKELY_THRESHOLD)
+        self.assertEqual(score, 0)
+
+    def test_classify_onvif_boosts(self):
+        score, _ = cameras._classify([80], onvif=True)
+        self.assertGreaterEqual(score, cameras.LIKELY_THRESHOLD)
+
+    def test_scan_ports_filters_closed(self):
+        with mock.patch.object(cameras, "check_port",
+                               side_effect=lambda ip, p, timeout=1.0: p == 554):
+            self.assertEqual(cameras.scan_ports("1.2.3.4"), [554])
+
+    def test_hunt_labels_camera(self):
+        hosts = [Host(ip="192.168.1.50", mac="40:16:3b:aa:bb:cc")]
+        with mock.patch.object(cameras, "scan_ports", return_value=[554, 8000]), \
+             mock.patch.object(cameras, "ws_discovery", return_value={}):
+            out, note = cameras.hunt(hosts, scope="192.168.1.0/24")
+        self.assertIn("camera (likely)", out[0].labels)
+        self.assertEqual(out[0].open_ports, [554, 8000])
+
+
+class TestReportPorts(unittest.TestCase):
+    def test_ports_column_appears(self):
+        hosts = [Host(ip="192.168.1.50", mac="x", open_ports=[554],
+                      labels=["camera (likely)"])]
+        md = report.to_markdown(hosts, scope="s", method="m")
+        self.assertIn("Open ports", md)
+        self.assertIn("554", md)
 
 
 class TestFingerprint(unittest.TestCase):
