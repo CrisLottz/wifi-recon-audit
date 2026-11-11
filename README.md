@@ -61,6 +61,9 @@ python -m wifirecon discover --subnet 192.168.1.0/24 -o reports/home.md
 # Phase 2 — discover, then identify device types (SSDP/UPnP + mDNS)
 python -m wifirecon fingerprint -o reports/home.md
 
+# Phase 3 — find cameras by their ports + ONVIF reply (add --fingerprint for SSDP/mDNS)
+python -m wifirecon cameras -o reports/home.md
+
 # No privileges / no Npcap? Read the ARP table only, send no packets:
 python -m wifirecon discover --passive
 
@@ -89,7 +92,7 @@ The toolkit is built in phases; each attaches as its own subcommand.
 |-------|------|--------|
 | 1 | **Discovery** — ARP sweep / ARP-table, IP·MAC·vendor, reverse-DNS | ✅ done |
 | 2 | **Fingerprinting** — SSDP/UPnP + mDNS/Bonjour → device type & friendly name | ✅ done |
-| 3 | **Camera hunting** — probe RTSP/ONVIF/vendor ports to isolate cameras | planned |
+| 3 | **Camera hunting** — probe RTSP/ONVIF/vendor ports + ONVIF WS-Discovery to isolate cameras | ✅ done |
 | 4 | **RSSI proximity** — live signal meter to locate a device by walking around | planned |
 | 5 | **Security audit** — test default RTSP paths & factory credentials on *your* cameras, save a proof snapshot | planned |
 
@@ -104,6 +107,8 @@ wifirecon/
   consent.py     authorization gate (per-scope, per-machine record)
   net.py         subnet / interface detection (no hard-coded ranges)
   discovery.py   Phase 1: Host records from an active sweep or the ARP table
+  fingerprint.py Phase 2: SSDP/UPnP + mDNS device-type identification
+  cameras.py     Phase 3: camera-port scan + ONVIF WS-Discovery
   oui.py         MAC → vendor, with randomized-MAC detection
   report.py      Markdown / JSON output, reverse-DNS
   cli.py         argparse command line
