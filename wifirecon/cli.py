@@ -15,6 +15,7 @@ from . import fingerprint
 from . import cameras
 from . import yoosee
 from . import audit as audit_mod
+from . import rssi
 
 
 def _cmd_discover(args):
@@ -164,6 +165,38 @@ def _cmd_audit(args):
         print(f"  {r['path']:<18} {r['outcome']}{detail}")
 
 
+def _cmd_rssi(args):
+    scope = net.local_subnet() or "local-wifi"
+    try:
+        consent.ensure_authorized(scope, assume_yes=args.yes)
+    except PermissionError as exc:
+        sys.exit(str(exc))
+
+    print(f"Tracking {args.target_mac} for {args.seconds}s - walk around; the bar "
+          f"rises as you near it. Ctrl-C to stop.\n")
+
+    def on_sample(raw, smooth):
+        bar = rssi.dbm_bar(smooth)
+        sys.stdout.write(f"\r{bar} {smooth:6.1f} dBm  "
+                         f"{rssi.dbm_quality(smooth):<26}")
+        sys.stdout.flush()
+
+    try:
+        state = rssi.monitor(args.target_mac, iface=args.iface,
+                             seconds=args.seconds, on_sample=on_sample)
+    except rssi.MonitorUnavailable as exc:
+        sys.exit(f"\n{exc}")
+    except KeyboardInterrupt:
+        state = None
+    print()
+    if not state or state["count"] == 0:
+        print(f"No frames seen from {args.target_mac}. It may be idle, on another "
+              f"band/channel than the adapter, or out of range.")
+    else:
+        print(f"{state['count']} frames; last {state['last']} dBm, "
+              f"smoothed {state['ema']:.1f} dBm.")
+
+
 def build_parser():
     p = argparse.ArgumentParser(prog="wifirecon",
                                 description="Audit a Wi-Fi network you own or are "
@@ -265,6 +298,19 @@ def build_parser():
     a.add_argument("-y", "--yes", action="store_true",
                    help="record authorization without prompting (own networks)")
     a.set_defaults(func=_cmd_audit)
+
+    rs = sub.add_parser("rssi",
+                        help="Phase 4: live signal meter to locate a device (MAC) "
+                             "by walking around (needs monitor mode)")
+    rs.add_argument("--target-mac", required=True,
+                    help="MAC of the device to home in on")
+    rs.add_argument("--iface",
+                    help="monitor-mode interface to sniff on (default: scapy's)")
+    rs.add_argument("--seconds", type=float, default=60.0,
+                    help="how long to track, in seconds (default: 60)")
+    rs.add_argument("-y", "--yes", action="store_true",
+                    help="record authorization without prompting (own networks)")
+    rs.set_defaults(func=_cmd_rssi)
     return p
 
 

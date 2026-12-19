@@ -74,6 +74,10 @@ python -m wifirecon yoosee
 python -m wifirecon yoosee --passive        # listen only; send nothing
 python -m wifirecon yoosee --seconds 30 --json
 
+# Phase 4 — live signal meter to physically locate a device by walking around.
+# Needs a Wi-Fi adapter in monitor mode (Linux/macOS; most Windows drivers can't).
+python -m wifirecon rssi --target-mac FC:23:CD:6B:8A:FB
+
 # Phase 5 — audit ONE of YOUR cameras for open / default-credential RTSP access.
 # Tries DESCRIBE with no credentials, then with factory defaults (Basic + Digest).
 # It never SETUP/PLAYs or saves video — it proves access, not a recording.
@@ -109,7 +113,7 @@ The toolkit is built in phases; each attaches as its own subcommand.
 | 2 | **Fingerprinting** — SSDP/UPnP + mDNS/Bonjour → device type & friendly name | ✅ done |
 | 3 | **Camera hunting** — probe RTSP/ONVIF/vendor ports, ONVIF WS-Discovery, and an RTSP Allow-header fingerprint (Yoosee/Gwell `USER_CMD_SET`) | ✅ done |
 | 3b | **Yoosee/Gwell discovery** — replay the app's UDP 8899 LAN-search probe + passive `:10167` announce-beacon listener (`yoosee` subcommand) | ✅ done |
-| 4 | **RSSI proximity** — live signal meter to locate a device by walking around | planned |
+| 4 | **RSSI proximity** — live signal meter to locate a device by walking around (`rssi` subcommand; needs monitor mode) | ✅ done |
 | 5 | **Security audit** — test default RTSP paths & factory credentials (Basic/Digest) on *your* cameras (`audit` subcommand) | ✅ access check — proof-snapshot still planned |
 
 Phase 5 is the point of the whole exercise: finding, on your own network, the
@@ -126,6 +130,7 @@ wifirecon/
   fingerprint.py Phase 2: SSDP/UPnP + mDNS device-type identification
   cameras.py     Phase 3: camera-port scan + ONVIF WS-Discovery + RTSP fingerprint
   yoosee.py      Yoosee/Gwell UDP discovery: 8899 probe + :10167 beacon listener
+  rssi.py        Phase 4: live RSSI proximity meter (monitor mode)
   audit.py       Phase 5: RTSP access & default-credential test (Basic/Digest)
   oui.py         MAC → vendor, with randomized-MAC detection
   report.py      Markdown / JSON output, reverse-DNS
