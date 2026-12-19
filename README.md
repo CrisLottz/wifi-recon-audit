@@ -39,6 +39,11 @@ python -m venv .venv
 pip install -r requirements.txt     # or: pip install -e ".[active]"
 ```
 
+This installs the **`wifirecon`** command (via the console entry point). Extras:
+`.[active]` adds scapy (ARP sweep / RSSI / egress), `.[grab]` adds OpenCV (proof
+frames & VIEW CAM), `.[all]` adds both. For a **Raspberry Pi / headless** install
+and a `systemd` watch service, see [`packaging/README.md`](packaging/README.md).
+
 Passive discovery (reading the OS ARP cache) works on the standard library
 alone. The **active ARP sweep** needs `scapy` plus raw-socket privileges:
 

@@ -1,3 +1,4 @@
+import argparse
 import json
 import os
 import tempfile
@@ -5,7 +6,7 @@ import unittest
 from unittest import mock
 
 from wifirecon import oui, report, net, fingerprint, cameras, yoosee, audit, rssi
-from wifirecon import webgui, egress, watch, assessment, harden
+from wifirecon import webgui, egress, watch, assessment, harden, cli
 from wifirecon.discovery import Host, _normalize_mac, arp_table
 
 
@@ -816,6 +817,33 @@ class TestHarden(unittest.TestCase):
     def test_markdown_no_findings(self):
         md = harden.to_markdown("s", [], {"cameras": 0, "findings": 0})
         self.assertIn("baseline below anyway", md)
+
+
+class TestCli(unittest.TestCase):
+    EXPECTED = {"discover", "fingerprint", "cameras", "yoosee", "audit", "rssi",
+                "egress", "watch", "assess", "harden", "gui"}
+
+    def _subcommands(self):
+        parser = cli.build_parser()
+        subs = [a for a in parser._actions
+                if isinstance(a, argparse._SubParsersAction)]
+        self.assertTrue(subs, "no subparsers found")
+        return set(subs[0].choices)
+
+    def test_all_subcommands_wired(self):
+        self.assertTrue(self.EXPECTED.issubset(self._subcommands()),
+                        f"missing: {self.EXPECTED - self._subcommands()}")
+
+    def test_each_subcommand_has_func(self):
+        parser = cli.build_parser()
+        subs = [a for a in parser._actions
+                if isinstance(a, argparse._SubParsersAction)][0]
+        for name, sub in subs.choices.items():
+            self.assertIsNotNone(sub.get_default("func"),
+                                 f"{name} has no func default")
+
+    def test_main_entry_point_exists(self):
+        self.assertTrue(callable(cli.main))
 
 
 if __name__ == "__main__":
