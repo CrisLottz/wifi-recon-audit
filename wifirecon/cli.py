@@ -12,6 +12,7 @@ import sys
 from . import __version__, consent, net, report
 from .discovery import discover
 from . import fingerprint
+from . import identify
 from . import cameras
 from . import yoosee
 from . import audit as audit_mod
@@ -187,6 +188,27 @@ def _cmd_audit(args):
             sys.exit(f"\n--grab: {exc}")
         print(f"\n--grab: proof frame saved to {out}" if ok
               else "\n--grab: stream opened but no frame could be read.")
+
+
+def _cmd_identify(args):
+    print(f"Querying {args.target} over mDNS (interface-bound) for "
+          f"{args.timeout:.0f}s...")
+    info, note = fingerprint.device_info_for(args.target, timeout=args.timeout)
+    if note:
+        print(note)
+        return
+    if not info:
+        print(f"{args.target}: no mDNS answer. The device may be asleep/locked, "
+              "mDNS may be blocked (firewall / AP isolation), or it is not "
+              "advertising. Apple devices answer best when unlocked.")
+        return
+    model = info.get("model", "")
+    name = identify.model_label(model) or "(model not announced)"
+    print(f"{args.target}: {name}" + (f"  [{model}]" if model else ""))
+    if info.get("names"):
+        print("  names: " + ", ".join(sorted(info["names"])))
+    if info.get("services"):
+        print("  services: " + ", ".join(sorted(info["services"])))
 
 
 def _cmd_rssi(args):
@@ -454,6 +476,15 @@ def build_parser():
     a.add_argument("-y", "--yes", action="store_true",
                    help="record authorization without prompting (own networks)")
     a.set_defaults(func=_cmd_audit)
+
+    idp = sub.add_parser("identify",
+                         help="ask one host over mDNS what it is (e.g. iPhone 14 "
+                              "Pro); interface-bound, works with a randomized MAC")
+    idp.add_argument("--target", "-t", required=True,
+                     help="IP of the device to identify")
+    idp.add_argument("--timeout", type=float, default=3.0,
+                     help="how long to wait for an mDNS answer (default: 3)")
+    idp.set_defaults(func=_cmd_identify)
 
     rs = sub.add_parser("rssi",
                         help="Phase 4: live signal meter to locate a device (MAC) "

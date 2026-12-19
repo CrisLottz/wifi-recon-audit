@@ -96,6 +96,12 @@ falling back to `randomized MAC` / `unknown device`. The same label shows in the
 > which defeats OUI vendor lookup, so a phone with no mDNS model shows as
 > `randomized MAC`. Exact marketing models are never guessed: an Apple identifier
 > not in the table is shown raw (`Apple device (iPhone99,9)`).
+>
+> The mDNS listener binds to your primary interface, so it still works on a host
+> with virtual adapters (Hyper-V, VMs) where it would otherwise pick the wrong
+> one. If a scan reports `mDNS: 0 responders`, allow `python` through the firewall
+> (inbound UDP 5353), make sure the phone is unlocked, and point the targeted
+> lookup at it: `wifirecon identify --target <ip>` asks one host what it is.
 
 Below the output stream is a **real terminal** (black, at the bottom): it mirrors
 the equivalent `python -m wifirecon …` command and live output of whatever button

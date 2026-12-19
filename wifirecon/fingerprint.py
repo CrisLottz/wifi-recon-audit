@@ -140,12 +140,29 @@ def ssdp_discover(timeout=3.0):
     return results
 
 
-def mdns_discover(timeout=3.0, service_types=None):
-    """Browse common mDNS service types; return {ip: {names:set, services:set}}.
+def _make_zeroconf(iface_ip):
+    """Build a Zeroconf bound to a specific interface IP when given.
 
-    Needs the optional `zeroconf` package; returns {} (and a note) when missing."""
+    On a multi-adapter Windows host (Hyper-V / VM virtual adapters) the default
+    binding often lands on the wrong interface, so mDNS sees nothing. Binding to
+    the primary IPv4 fixes that; fall back to the default if the version rejects
+    the argument."""
+    from zeroconf import Zeroconf
+    if iface_ip:
+        try:
+            return Zeroconf(interfaces=[iface_ip])
+        except Exception:
+            pass
+    return Zeroconf()
+
+
+def mdns_discover(timeout=3.0, service_types=None, iface_ip=None):
+    """Browse common mDNS service types; return {ip: {names, services, model}}.
+
+    Binds to `iface_ip` when given (see _make_zeroconf). Needs the optional
+    `zeroconf` package; returns ({}, note) when missing."""
     try:
-        from zeroconf import Zeroconf, ServiceBrowser
+        from zeroconf import ServiceBrowser
     except Exception:
         return {}, "zeroconf not installed (pip install zeroconf) — mDNS skipped"
 
@@ -182,7 +199,7 @@ def mdns_discover(timeout=3.0, service_types=None):
         update_service = lambda self, zc, t, n: self._record(zc, t, n)
         remove_service = lambda self, zc, t, n: None
 
-    zc = Zeroconf()
+    zc = _make_zeroconf(iface_ip)
     try:
         listener = _Listener()
         for st in service_types:
@@ -193,15 +210,19 @@ def mdns_discover(timeout=3.0, service_types=None):
     return found, ""
 
 
-def enrich(hosts, *, timeout=3.0, scope=None):
+def enrich(hosts, *, timeout=3.0, scope=None, iface_ip=None):
     """Fold SSDP + mDNS signals into the host list, enriching hosts already found
     and adding any new IPs that answered (passive discovery often misses devices
     this machine has not talked to). Returns (hosts, note).
 
     New hosts carry no MAC (SSDP/mDNS only reveal an IP); `scope`, when given,
-    keeps additions inside the declared subnet."""
+    keeps additions inside the declared subnet. mDNS binds to `iface_ip` (the
+    primary IPv4 by default) so it works on multi-adapter hosts."""
     from .discovery import Host  # local import avoids a cycle at module load
     import ipaddress
+    if iface_ip is None:
+        from . import net as _net
+        iface_ip = _net.primary_ipv4()
 
     by_ip = {h.ip: h for h in hosts}
     net = ipaddress.ip_network(scope, strict=False) if scope else None
@@ -231,7 +252,7 @@ def enrich(hosts, *, timeout=3.0, scope=None):
         _apply(host, dtype, label)
     notes.append(f"SSDP: {len(ssdp)} responders")
 
-    mdns, mnote = mdns_discover(timeout=timeout)
+    mdns, mnote = mdns_discover(timeout=timeout, iface_ip=iface_ip)
     if mnote:
         notes.append(mnote)
     else:
@@ -259,3 +280,27 @@ def _apply(host, dtype, label):
         host.labels.append(dtype)
     if label and label not in host.labels:
         host.labels.append(label)
+
+
+# Apple service types that carry a model and help pin down one device.
+_APPLE_SERVICES = [
+    "_device-info._tcp.local.", "_airplay._tcp.local.", "_raop._tcp.local.",
+    "_companion-link._tcp.local.", "_rdlink._tcp.local.",
+    "_homekit._tcp.local.",
+]
+
+
+def device_info_for(ip, *, timeout=3.0, iface_ip=None):
+    """Point an interface-bound mDNS browse at the Apple service types and return
+    what the host at `ip` announced: ({names, services, model}, note).
+
+    Returns ({}, note) when zeroconf is missing, ({}, '') when the host did not
+    answer (asleep, mDNS blocked, or simply not advertising)."""
+    if iface_ip is None:
+        from . import net as _net
+        iface_ip = _net.primary_ipv4()
+    found, note = mdns_discover(timeout=timeout, service_types=_APPLE_SERVICES,
+                                iface_ip=iface_ip)
+    if note:
+        return {}, note
+    return found.get(ip, {}), ""
