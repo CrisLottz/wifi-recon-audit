@@ -14,6 +14,7 @@ from .discovery import discover
 from . import fingerprint
 from . import cameras
 from . import yoosee
+from . import audit as audit_mod
 
 
 def _cmd_discover(args):
@@ -127,6 +128,42 @@ def _cmd_yoosee(args):
         print(f"  {ip}  (via {via}){dev}")
 
 
+_VERDICT_LINE = {
+    "open-no-auth": "CRITICAL - stream reachable with NO credentials",
+    "open-default-cred": "HIGH - stream reachable with a factory default password",
+    "auth-required": "OK - every path demanded credentials (defaults rejected)",
+    "method-rejected": ("OK-ish - camera rejects standard RTSP methods (405); not "
+                        "openly accessible via standard RTSP. Video likely rides a "
+                        "proprietary/cloud path - audit that exposure separately"),
+    "not-found": "no known RTSP path answered",
+    "other": "unexpected RTSP responses; inspect manually",
+    "no-response": "no RTSP response (camera off, firewalled, or not RTSP)",
+}
+
+
+def _cmd_audit(args):
+    scope = yoosee.scope_for(args.target)
+    try:
+        consent.ensure_authorized(scope, assume_yes=args.yes)
+    except PermissionError as exc:
+        sys.exit(str(exc))
+
+    paths = args.paths.split(",") if args.paths else audit_mod.DEFAULT_PATHS
+    results, verdict = audit_mod.audit_camera(
+        args.target, args.port, paths=paths, timeout=args.timeout)
+
+    if args.json:
+        import json
+        print(json.dumps({"target": args.target, "port": args.port,
+                          "verdict": verdict, "paths": results}, indent=2))
+        return
+    print(f"RTSP audit of {args.target}:{args.port}")
+    print(f"Verdict: {_VERDICT_LINE.get(verdict, verdict)}\n")
+    for r in results:
+        detail = f" ({r['detail']})" if r["detail"] else ""
+        print(f"  {r['path']:<18} {r['outcome']}{detail}")
+
+
 def build_parser():
     p = argparse.ArgumentParser(prog="wifirecon",
                                 description="Audit a Wi-Fi network you own or are "
@@ -213,6 +250,21 @@ def build_parser():
     y.add_argument("-y", "--yes", action="store_true",
                    help="record authorization without prompting (own networks)")
     y.set_defaults(func=_cmd_yoosee)
+
+    a = sub.add_parser("audit",
+                       help="Phase 5: test one camera for open / default-credential "
+                            "RTSP access (owned cameras only)")
+    a.add_argument("--target", required=True,
+                   help="IP of the camera to audit")
+    a.add_argument("--port", type=int, default=554, help="RTSP port (default: 554)")
+    a.add_argument("--paths",
+                   help="comma-separated RTSP paths to try (default: a built-in set)")
+    a.add_argument("--timeout", type=float, default=3.0,
+                   help="per-request timeout in seconds (default: 3)")
+    a.add_argument("--json", action="store_true", help="output JSON, not text")
+    a.add_argument("-y", "--yes", action="store_true",
+                   help="record authorization without prompting (own networks)")
+    a.set_defaults(func=_cmd_audit)
     return p
 
 
