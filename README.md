@@ -73,7 +73,19 @@ browser, and runs discover / fingerprint / cameras / audit / rssi / egress from
 tiles, streaming each step live into the console as it runs (SSE). **HUNT
 CAMERAS** also folds in the Yoosee/Gwell UDP sweep, so one button finds every
 camera. A **NET MAP** tile draws the scan as a radial node graph — the gateway at
-the center, hosts around it, cameras highlighted in red.
+the center, hosts around it, cameras highlighted in red — and labels each node
+with its identity: the Apple model announced over mDNS (e.g. `iPhone 14 Pro`,
+`Apple TV 4K`), a device type (Chromecast, Smart TV, printer), or the OUI vendor,
+falling back to `randomized MAC` / `unknown device`. The same label shows in the
+**Device** column of the table.
+
+> **What identity can and can't tell you.** The most specific signal is the model
+> an Apple device announces in its mDNS `_device-info` `model=` record — that
+> works even with a randomized MAC, but only when the device advertises it (Apple
+> usually does; Android and most IoT do not). Modern phones randomize their MAC,
+> which defeats OUI vendor lookup, so a phone with no mDNS model shows as
+> `randomized MAC`. Exact marketing models are never guessed: an Apple identifier
+> not in the table is shown raw (`Apple device (iPhone99,9)`).
 
 Below the output stream is a **real terminal** (black, at the bottom): it mirrors
 the equivalent `python -m wifirecon …` command and live output of whatever button

@@ -28,6 +28,7 @@ class Host:
     vendor: str = ""
     hostname: str = ""
     source: str = ""          # "arp-sweep" or "arp-table"
+    model: str = ""           # raw model code announced over mDNS, e.g. iPhone15,2
     open_ports: list = field(default_factory=list)
     labels: list = field(default_factory=list)   # filled by later phases
 
@@ -35,6 +36,7 @@ class Host:
         return {
             "ip": self.ip, "mac": self.mac, "vendor": self.vendor,
             "hostname": self.hostname, "source": self.source,
+            "model": self.model,
             "open_ports": self.open_ports, "labels": self.labels,
         }
 

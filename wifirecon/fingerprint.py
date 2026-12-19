@@ -23,6 +23,8 @@ device type, and labels (e.g. "camera?").
 import socket
 import time
 
+from . import identify
+
 # substring (lowercased) in a SERVER/service/name  ->  (device_type, label)
 # label is "" when the type alone is enough; "camera?" marks things to hunt in P3.
 DEVICE_HINTS = [
@@ -66,6 +68,29 @@ def infer_device(*texts):
         if needle in blob:
             return dtype, label
     return "", ""
+
+
+def _model_from_props(props):
+    """Pull a model code from an mDNS TXT property dict. Apple's `_device-info`
+    uses `model=`; AirPlay audio (`_raop`) uses `am=`. Keys/values may be bytes
+    or str depending on the zeroconf version. Returns '' when absent."""
+    if not props:
+        return ""
+    vals = {}
+    try:
+        items = props.items()
+    except AttributeError:
+        return ""
+    for k, v in items:
+        if not v:
+            continue
+        key = (k.decode("utf-8", "replace") if isinstance(k, bytes) else str(k)).lower()
+        if key in ("model", "am"):
+            val = v.decode("utf-8", "replace") if isinstance(v, bytes) else str(v)
+            val = val.strip()
+            if val:
+                vals[key] = val
+    return vals.get("model") or vals.get("am") or ""
 
 
 def _parse_headers(raw):
@@ -130,6 +155,9 @@ def mdns_discover(timeout=3.0, service_types=None):
         "_ipp._tcp.local.", "_pdl-datastream._tcp.local.",
         "_hap._tcp.local.", "_axis-video._tcp.local.", "_rtsp._tcp.local.",
         "_http._tcp.local.", "_workstation._tcp.local.",
+        # Apple service types that carry a model= TXT (and help spot iPhones/iPads)
+        "_device-info._tcp.local.", "_companion-link._tcp.local.",
+        "_rdlink._tcp.local.",
     ]
     found = {}
 
@@ -141,10 +169,14 @@ def mdns_discover(timeout=3.0, service_types=None):
                 return
             if not info:
                 return
+            model = _model_from_props(getattr(info, "properties", None))
             for addr in info.parsed_addresses():
-                e = found.setdefault(addr, {"names": set(), "services": set()})
+                e = found.setdefault(
+                    addr, {"names": set(), "services": set(), "model": ""})
                 e["names"].add(info.server.rstrip(".") if info.server else name)
                 e["services"].add(type_)
+                if model and not e.get("model"):
+                    e["model"] = model
 
         add_service = lambda self, zc, t, n: self._record(zc, t, n)
         update_service = lambda self, zc, t, n: self._record(zc, t, n)
@@ -209,6 +241,11 @@ def enrich(hosts, *, timeout=3.0, scope=None):
                 continue
             if info["names"] and not host.hostname:
                 host.hostname = sorted(info["names"])[0]
+            if info.get("model") and not host.model:
+                host.model = info["model"]
+                friendly = identify.model_label(host.model)
+                if friendly and friendly not in host.labels:
+                    host.labels.insert(0, friendly)
             dtype, label = infer_device(" ".join(sorted(info["names"])),
                                         " ".join(sorted(info["services"])))
             _apply(host, dtype, label)

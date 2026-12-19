@@ -6,7 +6,7 @@ import unittest
 from unittest import mock
 
 from wifirecon import oui, report, net, fingerprint, cameras, yoosee, audit, rssi
-from wifirecon import webgui, egress, watch, assessment, harden, cli
+from wifirecon import webgui, egress, watch, assessment, harden, cli, identify
 from wifirecon.discovery import Host, _normalize_mac, arp_table
 
 
@@ -234,6 +234,68 @@ class TestFingerprint(unittest.TestCase):
         h = fingerprint._parse_headers(raw)
         self.assertEqual(h["st"], "ssdp:all")
         self.assertIn("hikvision", h["server"].lower())
+
+    def test_model_from_props_bytes(self):
+        self.assertEqual(
+            fingerprint._model_from_props({b"model": b"iPhone15,2"}), "iPhone15,2")
+
+    def test_model_from_props_am_and_str(self):
+        self.assertEqual(
+            fingerprint._model_from_props({"am": "AppleTV5,3"}), "AppleTV5,3")
+
+    def test_model_from_props_prefers_model(self):
+        self.assertEqual(
+            fingerprint._model_from_props({b"am": b"x", b"model": b"iPad14,1"}),
+            "iPad14,1")
+
+    def test_model_from_props_empty(self):
+        self.assertEqual(fingerprint._model_from_props(None), "")
+        self.assertEqual(fingerprint._model_from_props({b"foo": b"bar"}), "")
+
+    def test_enrich_sets_model_and_label(self):
+        host = Host(ip="192.168.0.5", mac="x", labels=[])
+        with mock.patch.object(fingerprint, "ssdp_discover", return_value={}), \
+             mock.patch.object(fingerprint, "mdns_discover", return_value=(
+                 {"192.168.0.5": {"names": {"Cris-iPhone.local"},
+                                  "services": {"_device-info._tcp.local."},
+                                  "model": "iPhone15,2"}}, "")):
+            hosts, _note = fingerprint.enrich([host], timeout=0.0,
+                                              scope="192.168.0.0/24")
+        self.assertEqual(host.model, "iPhone15,2")
+        self.assertIn("iPhone 14 Pro", host.labels)
+
+
+class TestIdentify(unittest.TestCase):
+    def test_apple_name_known(self):
+        self.assertEqual(identify.apple_name("iPhone15,2"), "iPhone 14 Pro")
+        self.assertEqual(identify.apple_name("AudioAccessory5,1"), "HomePod mini")
+
+    def test_apple_name_unknown(self):
+        self.assertEqual(identify.apple_name("iPhone99,9"), "")
+        self.assertEqual(identify.apple_name(""), "")
+
+    def test_model_label_raw_fallback(self):
+        # an Apple-shaped id we don't map is shown raw, never guessed
+        self.assertEqual(identify.model_label("iPhone99,9"),
+                         "Apple device (iPhone99,9)")
+        self.assertEqual(identify.model_label("not-an-id"), "")
+
+    def test_device_label_precedence(self):
+        self.assertEqual(
+            identify.device_label(Host(ip="1", mac="", model="iPhone15,2")),
+            "iPhone 14 Pro")
+        self.assertEqual(
+            identify.device_label(Host(ip="1", mac="",
+                                       labels=["Smart TV / media renderer"])),
+            "Smart TV / media renderer")
+        self.assertEqual(
+            identify.device_label(Host(ip="1", mac="", vendor="Hikvision")),
+            "Hikvision")
+        self.assertEqual(
+            identify.device_label(Host(ip="1", mac="", vendor="(randomized MAC)")),
+            "randomized MAC")
+        self.assertEqual(
+            identify.device_label(Host(ip="1", mac="")), "unknown device")
 
     def test_apply_dedupes(self):
         host = Host(ip="1.1.1.1", mac="x")
@@ -566,6 +628,8 @@ class TestWebGui(unittest.TestCase):
              self._consent(), \
              mock.patch.object(webgui, "discover",
                                return_value=([gw, cam, pc], "arp")), \
+             mock.patch.object(webgui.fingerprint, "enrich",
+                               return_value=([gw, cam, pc], "fp")), \
              mock.patch.object(webgui.cameras, "hunt",
                                return_value=([gw, cam, pc], "cam")), \
              mock.patch.object(webgui.report, "resolve_hostnames",
@@ -576,6 +640,8 @@ class TestWebGui(unittest.TestCase):
         self.assertEqual(roles["192.168.0.1"], "gateway")
         self.assertEqual(roles["192.168.0.20"], "camera")
         self.assertEqual(roles["192.168.0.5"], "host")
+        # every node carries an identity label for the map
+        self.assertTrue(all("label" in n for n in r["nodes"]))
 
     def test_merge_yoosee_adds_and_labels(self):
         existing = Host(ip="192.168.0.20", mac="x", labels=[])
