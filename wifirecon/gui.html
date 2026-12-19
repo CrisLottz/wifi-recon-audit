@@ -198,40 +198,55 @@ function params(act){
   if(act==="rssi") p.target_mac=document.getElementById("mac").value.trim();
   return p;
 }
+function render(data){
+  if(!data.ok){ sErr(); (data.lines||["unknown error"]).forEach(l=>push("! "+l,"err"));
+    setStatus("ERROR",false); return; }
+  sOk();
+  if(data.scope) push(`> SCOPE ${data.scope}`,"dim");
+  if(data.columns){ if(data.rows.length) renderTable(data.columns,data.rows);
+    else push("  no results.","dim"); }
+  if(data.lines) data.lines.forEach(l=>{
+    let cls="ok";
+    if(/CRITICAL/.test(l)) cls="crit";
+    else if(/HIGH|open-default|open-no-auth|PUBLIC/.test(l)) cls="warn";
+    else if(/VERDICT|dBm|frames/.test(l)) cls="ok";
+    else cls="";
+    push("  "+l,cls); });
+  if(data.note) push("// "+data.note,"dim");
+  setStatus("DONE",true);
+}
+function b64url(obj){
+  return btoa(unescape(encodeURIComponent(JSON.stringify(obj))))
+    .replace(/\+/g,"-").replace(/\//g,"_").replace(/=+$/,"");
+}
 async function run(act){
   if(busy) return;
   if(!AUTHORIZED){ sErr(); clearOut();
     push("! ACCESS DENIED — press [ JACK IN ] and confirm this is your network.","err"); return; }
-  busy=true; setButtons(true); sScan();
-  clearOut();
+  busy=true; setButtons(true); sScan(); clearOut();
   await typeLine(`> INIT ${ACTIONS[act]||act} ...`,"dim");
-  const breach=push("  BREACHING ▓▓▓▓▓▓▓▓▓▓","warn");
-  let dots=0; const anim=setInterval(()=>{ dots=(dots+1)%11;
-    breach.textContent="  BREACHING "+"█".repeat(dots)+"░".repeat(10-dots); },90);
   setStatus("RUNNING "+act.toUpperCase(),true);
+  const url="/stream?action="+encodeURIComponent(act)+"&params="+b64url(params(act))
+    +"&t="+encodeURIComponent(TOKEN);
+  let step=null;
+  const finish=()=>{ busy=false; setButtons(false); };
   try{
-    const res=await fetch("/run",{method:"POST",headers:{"Content-Type":"application/json","X-Token":TOKEN},
-      body:JSON.stringify({action:act,params:params(act)})});
-    const data=await res.json();
-    clearInterval(anim); breach.remove();
-    if(!data.ok){ sErr(); (data.lines||["unknown error"]).forEach(l=>push("! "+l,"err"));
-      setStatus("ERROR",false); return; }
-    sOk();
-    if(data.scope) await typeLine(`> SCOPE ${data.scope}`,"dim");
-    if(data.columns){ if(data.rows.length) renderTable(data.columns,data.rows);
-      else push("  no results.","dim"); }
-    if(data.lines) data.lines.forEach(l=>{
-      let cls="ok";
-      if(/CRITICAL/.test(l)) cls="crit";
-      else if(/HIGH|open-default|open-no-auth/.test(l)) cls="warn";
-      else if(/VERDICT|dBm|frames/.test(l)) cls="ok";
-      else cls="";
-      push("  "+l,cls); });
-    if(data.note) push("// "+data.note,"dim");
-    setStatus("DONE",true);
-  }catch(e){ clearInterval(anim); breach.remove(); sErr();
-    push("! TRANSPORT ERROR: "+e,"err"); setStatus("ERROR",false); }
-  finally{ busy=false; setButtons(false); }
+    const es=new EventSource(url);
+    es.addEventListener("step",ev=>{
+      if(step) step.classList.remove("cursor");
+      step=push("  > "+ev.data,"dim"); step.classList.add("cursor");
+    });
+    es.addEventListener("result",ev=>{
+      if(step) step.classList.remove("cursor");
+      es.close();
+      try{ render(JSON.parse(ev.data)); }
+      catch(e){ sErr(); push("! bad result: "+e,"err"); }
+      finish();
+    });
+    es.onerror=()=>{ es.close();
+      if(busy){ sErr(); push("! STREAM ERROR (lost connection).","err");
+        setStatus("ERROR",false); finish(); } };
+  }catch(e){ sErr(); push("! TRANSPORT ERROR: "+e,"err"); setStatus("ERROR",false); finish(); }
 }
 function setButtons(dis){ document.querySelectorAll("button.act").forEach(b=>b.disabled=dis||!AUTHORIZED); }
 
