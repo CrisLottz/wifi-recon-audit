@@ -19,6 +19,7 @@ from . import rssi
 from . import egress as egress_mod
 from . import watch as watch_mod
 from . import assessment
+from . import harden as harden_mod
 from . import webgui
 
 
@@ -300,6 +301,29 @@ def _cmd_assess(args):
             print(f"  [{f['severity'].upper():<8}] {f['ip']:<15} {f['title']}")
 
 
+def _cmd_harden(args):
+    scope = args.subnet or net.local_subnet()
+    if not scope:
+        sys.exit("Could not determine the local subnet; pass --subnet.")
+    try:
+        consent.ensure_authorized(scope, assume_yes=args.yes)
+    except PermissionError as exc:
+        sys.exit(str(exc))
+
+    hosts, _ = discover(scope, active=True)
+    hosts, _ = fingerprint.enrich(hosts, timeout=3.0, scope=scope)
+    hosts, _ = cameras.hunt(hosts, scope=scope)
+    findings, summary = assessment.assess(hosts)
+    items = harden_mod.action_plan(findings)
+    md = harden_mod.to_markdown(scope, items, summary)
+    if args.md:
+        with open(args.md, "w", encoding="utf-8") as fh:
+            fh.write(md)
+        print(f"Hardening plan: {args.md}")
+    else:
+        print(md)
+
+
 def _cmd_watch(args):
     scope = args.subnet or net.local_subnet()
     if not scope:
@@ -468,6 +492,15 @@ def build_parser():
     ass.add_argument("-y", "--yes", action="store_true",
                      help="record authorization without prompting (own networks)")
     ass.set_defaults(func=_cmd_assess)
+
+    hd = sub.add_parser("harden",
+                        help="scan + a prioritized remediation checklist "
+                             "(see HARDENING.md for the full guide)")
+    hd.add_argument("--subnet", help="CIDR to scan (default: auto-detected /24)")
+    hd.add_argument("--md", help="write the plan to this Markdown file")
+    hd.add_argument("-y", "--yes", action="store_true",
+                    help="record authorization without prompting (own networks)")
+    hd.set_defaults(func=_cmd_harden)
 
     w = sub.add_parser("watch",
                        help="rescan periodically and alert on new/gone hosts, new "
