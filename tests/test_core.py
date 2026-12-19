@@ -5,7 +5,7 @@ import unittest
 from unittest import mock
 
 from wifirecon import oui, report, net, fingerprint, cameras, yoosee, audit, rssi
-from wifirecon import webgui, egress, watch
+from wifirecon import webgui, egress, watch, assessment
 from wifirecon.discovery import Host, _normalize_mac, arp_table
 
 
@@ -690,6 +690,64 @@ class TestWatch(unittest.TestCase):
                         sleep=lambda s: None)
         self.assertEqual(len(emitted), 2)
         self.assertIn("baseline set", emitted[0])
+
+
+class TestAssessment(unittest.TestCase):
+    def _yoosee_cam(self):
+        return Host(ip="192.168.0.20", mac="fc:23:cd:aa:bb:cc", open_ports=[554],
+                    labels=["camera (likely)",
+                            "IP camera (Yoosee/Gwell family)"])
+
+    def test_rtsp_and_cloud_findings(self):
+        findings, summary = assessment.assess([self._yoosee_cam()])
+        titles = [f["title"] for f in findings]
+        self.assertIn("RTSP reachable on the LAN", titles)
+        self.assertIn("Proprietary cloud (P2P) camera", titles)
+        self.assertEqual(summary["cameras"], 1)
+
+    def test_egress_public_raises_cloud_to_high(self):
+        cam = self._yoosee_cam()
+        findings, _ = assessment.assess([cam],
+                                        egress_results={cam.ip: True})
+        cloud = next(f for f in findings
+                     if f["title"] == "Proprietary cloud (P2P) camera")
+        self.assertEqual(cloud["severity"], "high")
+
+    def test_open_no_auth_is_critical(self):
+        cam = self._yoosee_cam()
+        findings, _ = assessment.assess([cam],
+                                        audit_results={cam.ip: "open-no-auth"})
+        self.assertEqual(findings[0]["severity"], "critical")
+
+    def test_brand_and_web_findings(self):
+        cam = Host(ip="192.168.0.30", mac="x", open_ports=[554, 80],
+                   labels=["camera (likely)", "IP camera (Dahua)"])
+        findings, _ = assessment.assess([cam])
+        titles = [f["title"] for f in findings]
+        self.assertIn("Dahua camera/DVR identified", titles)
+        self.assertIn("Web management interface exposed", titles)
+
+    def test_randomized_mac_info(self):
+        h = Host(ip="192.168.0.9", mac="aa:bb:cc:dd:ee:ff",
+                 vendor="randomized MAC (locally administered)", labels=[])
+        findings, _ = assessment.assess([h])
+        self.assertEqual(findings[0]["severity"], "info")
+
+    def test_markdown_renders(self):
+        findings, summary = assessment.assess([self._yoosee_cam()])
+        md = assessment.to_markdown("192.168.0.0/24", [self._yoosee_cam()],
+                                    findings, summary)
+        self.assertIn("# Network security assessment", md)
+        self.assertIn("MEDIUM", md)
+
+    def test_html_escapes(self):
+        h = Host(ip="1.2.3.4<script>", mac="x", open_ports=[554],
+                 labels=["camera (likely)"])
+        findings, summary = assessment.assess([h])
+        page = assessment.to_html("s", [h], findings, summary)
+        self.assertIn("<!DOCTYPE html>", page)
+        self.assertNotIn("<script>", page)
+        self.assertIn("&lt;script&gt;", page)
 
 
 if __name__ == "__main__":

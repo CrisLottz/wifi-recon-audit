@@ -18,6 +18,7 @@ from . import audit as audit_mod
 from . import rssi
 from . import egress as egress_mod
 from . import watch as watch_mod
+from . import assessment
 from . import webgui
 
 
@@ -268,6 +269,37 @@ def _cmd_egress(args):
               "the classic P2P/cloud path; run with --geo to see the countries.")
 
 
+def _cmd_assess(args):
+    scope = args.subnet or net.local_subnet()
+    if not scope:
+        sys.exit("Could not determine the local subnet; pass --subnet.")
+    try:
+        consent.ensure_authorized(scope, assume_yes=args.yes)
+    except PermissionError as exc:
+        sys.exit(str(exc))
+
+    hosts, _ = discover(scope, active=True)
+    hosts, _ = fingerprint.enrich(hosts, timeout=3.0, scope=scope)
+    hosts, _ = cameras.hunt(hosts, scope=scope)
+    findings, summary = assessment.assess(hosts)
+
+    if args.md:
+        with open(args.md, "w", encoding="utf-8") as fh:
+            fh.write(assessment.to_markdown(scope, hosts, findings, summary))
+        print(f"Markdown report: {args.md}")
+    if args.html:
+        with open(args.html, "w", encoding="utf-8") as fh:
+            fh.write(assessment.to_html(scope, hosts, findings, summary))
+        print(f"HTML report: {args.html}")
+
+    bs = summary["by_severity"]
+    print(f"\n{summary['cameras']} camera(s), {summary['findings']} finding(s): "
+          + ", ".join(f"{s} {bs.get(s, 0)}" for s in assessment.SEVERITY_ORDER))
+    if not args.md and not args.html:
+        for f in findings:
+            print(f"  [{f['severity'].upper():<8}] {f['ip']:<15} {f['title']}")
+
+
 def _cmd_watch(args):
     scope = args.subnet or net.local_subnet()
     if not scope:
@@ -426,6 +458,16 @@ def build_parser():
     eg.add_argument("-y", "--yes", action="store_true",
                     help="record authorization without prompting (own networks)")
     eg.set_defaults(func=_cmd_egress)
+
+    ass = sub.add_parser("assess",
+                         help="full scan + a consolidated security report with "
+                              "severity and fixes (Markdown/HTML)")
+    ass.add_argument("--subnet", help="CIDR to assess (default: auto-detected /24)")
+    ass.add_argument("--md", help="write the Markdown report to this file")
+    ass.add_argument("--html", help="write the standalone HTML report to this file")
+    ass.add_argument("-y", "--yes", action="store_true",
+                     help="record authorization without prompting (own networks)")
+    ass.set_defaults(func=_cmd_assess)
 
     w = sub.add_parser("watch",
                        help="rescan periodically and alert on new/gone hosts, new "
