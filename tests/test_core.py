@@ -555,6 +555,27 @@ class TestWebGui(unittest.TestCase):
         with mock.patch.object(audit, "_import_cv2", return_value=cv2):
             self.assertIsNone(audit.snapshot("rtsp://cam/onvif1"))
 
+    def test_run_action_map_roles(self):
+        gw = Host(ip="192.168.0.1", mac="00:fc:8d:aa:bb:cc", labels=[])
+        cam = Host(ip="192.168.0.20", mac="x", open_ports=[554],
+                   labels=["camera (likely)"])
+        pc = Host(ip="192.168.0.5", mac="y", labels=[])
+        with mock.patch.object(webgui.net, "local_subnet",
+                               return_value="192.168.0.0/24"), \
+             self._consent(), \
+             mock.patch.object(webgui, "discover",
+                               return_value=([gw, cam, pc], "arp")), \
+             mock.patch.object(webgui.cameras, "hunt",
+                               return_value=([gw, cam, pc], "cam")), \
+             mock.patch.object(webgui.report, "resolve_hostnames",
+                               side_effect=lambda h: h):
+            r = webgui.run_action("map")
+        self.assertTrue(r["ok"])
+        roles = {n["ip"]: n["role"] for n in r["nodes"]}
+        self.assertEqual(roles["192.168.0.1"], "gateway")
+        self.assertEqual(roles["192.168.0.20"], "camera")
+        self.assertEqual(roles["192.168.0.5"], "host")
+
     def test_run_action_progress_steps(self):
         host = Host(ip="192.168.0.5", mac="x")
         steps = []
