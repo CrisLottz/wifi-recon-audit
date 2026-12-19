@@ -117,6 +117,10 @@ python -m wifirecon audit --target 192.168.0.50 --user admin --pass "s3cret"
 python -m wifirecon egress --target 192.168.0.20 --seconds 30
 python -m wifirecon egress --target 192.168.0.20 --geo   # add country/org
 
+# Watch mode — baseline the network, then alert on anything new every 5 min.
+python -m wifirecon watch --interval 300          # Ctrl-C to stop
+python -m wifirecon watch --count 1               # one round (for cron)
+
 # No privileges / no Npcap? Read the ARP table only, send no packets:
 python -m wifirecon discover --passive
 
@@ -150,6 +154,7 @@ The toolkit is built in phases; each attaches as its own subcommand.
 | 4 | **RSSI proximity** — live signal meter to locate a device by walking around (`rssi` subcommand; needs monitor mode) | ✅ done |
 | 5 | **Security audit** — test default RTSP paths & factory credentials (Basic/Digest) on *your* cameras, plus an opt-in proof-frame grab (`audit` / `audit --grab`) | ✅ done |
 | 6 | **Cloud egress** — watch where a camera phones home and whether it's encrypted; optional country/org lookup (`egress`, `egress --geo`) | ✅ done |
+| + | **Watch mode** — rescan on an interval and alert on new/gone hosts, new ports or new cameras vs a saved baseline (`watch`) | ✅ done |
 
 Phase 5 is the point of the whole exercise: finding, on your own network, the
 cameras that would let a stranger watch your house — so you can fix them (change
@@ -169,6 +174,7 @@ wifirecon/
   audit.py       Phase 5: RTSP access & default-credential test + opt-in proof grab
   oui.py         MAC → vendor, with randomized-MAC detection
   egress.py      Phase 6: cloud-egress capture + encryption/geo classification
+  watch.py       Watch mode: periodic rescan + diff against a saved baseline
   report.py      Markdown / JSON output, reverse-DNS
   webgui.py      localhost web dashboard server + run_action dispatch
   gui.html       the cyberpunk single-page UI (served by webgui)
