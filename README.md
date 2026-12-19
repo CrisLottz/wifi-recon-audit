@@ -139,7 +139,7 @@ The toolkit is built in phases; each attaches as its own subcommand.
 |-------|------|--------|
 | 1 | **Discovery** — ARP sweep / ARP-table, IP·MAC·vendor, reverse-DNS | ✅ done |
 | 2 | **Fingerprinting** — SSDP/UPnP + mDNS/Bonjour → device type & friendly name | ✅ done |
-| 3 | **Camera hunting** — probe RTSP/ONVIF/vendor ports, ONVIF WS-Discovery, and an RTSP Allow-header fingerprint (Yoosee/Gwell `USER_CMD_SET`) | ✅ done |
+| 3 | **Camera hunting** — probe RTSP/ONVIF/vendor ports, ONVIF WS-Discovery, an RTSP Allow-header fingerprint (Yoosee/Gwell `USER_CMD_SET`), the RTSP `Server:` banner, and vendor stream paths (Hikvision/Dahua/Reolink) | ✅ done |
 | 3b | **Yoosee/Gwell discovery** — replay the app's UDP 8899 LAN-search probe + passive `:10167` announce-beacon listener (`yoosee` subcommand) | ✅ done |
 | 4 | **RSSI proximity** — live signal meter to locate a device by walking around (`rssi` subcommand; needs monitor mode) | ✅ done |
 | 5 | **Security audit** — test default RTSP paths & factory credentials (Basic/Digest) on *your* cameras, plus an opt-in proof-frame grab (`audit` / `audit --grab`) | ✅ done |
