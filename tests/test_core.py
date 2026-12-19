@@ -252,6 +252,41 @@ class TestFingerprint(unittest.TestCase):
         self.assertEqual(fingerprint._model_from_props(None), "")
         self.assertEqual(fingerprint._model_from_props({b"foo": b"bar"}), "")
 
+    def test_enrich_passes_iface_to_mdns(self):
+        host = Host(ip="192.168.0.5", mac="x", labels=[])
+        with mock.patch.object(fingerprint, "ssdp_discover", return_value={}), \
+             mock.patch.object(fingerprint, "mdns_discover",
+                               return_value=({}, "")) as m:
+            fingerprint.enrich([host], timeout=0.0, scope="192.168.0.0/24",
+                               iface_ip="192.168.0.9")
+        self.assertEqual(m.call_args.kwargs.get("iface_ip"), "192.168.0.9")
+
+    def test_device_info_for_returns_model(self):
+        with mock.patch.object(fingerprint, "mdns_discover", return_value=(
+                {"192.168.0.11": {"names": {"x-iphone.local"},
+                                  "services": {"_device-info._tcp.local."},
+                                  "model": "iPhone15,2"}}, "")):
+            info, note = fingerprint.device_info_for("192.168.0.11",
+                                                     iface_ip="192.168.0.9")
+        self.assertEqual(note, "")
+        self.assertEqual(info["model"], "iPhone15,2")
+
+    def test_device_info_for_absent_host(self):
+        with mock.patch.object(fingerprint, "mdns_discover",
+                               return_value=({}, "")):
+            info, note = fingerprint.device_info_for("192.168.0.11",
+                                                     iface_ip="192.168.0.9")
+        self.assertEqual(info, {})
+        self.assertEqual(note, "")
+
+    def test_device_info_for_no_zeroconf(self):
+        with mock.patch.object(fingerprint, "mdns_discover",
+                               return_value=({}, "zeroconf not installed")):
+            info, note = fingerprint.device_info_for("192.168.0.11",
+                                                     iface_ip="192.168.0.9")
+        self.assertEqual(info, {})
+        self.assertIn("zeroconf", note)
+
     def test_enrich_sets_model_and_label(self):
         host = Host(ip="192.168.0.5", mac="x", labels=[])
         with mock.patch.object(fingerprint, "ssdp_discover", return_value={}), \
@@ -940,7 +975,12 @@ class TestHarden(unittest.TestCase):
 
 class TestCli(unittest.TestCase):
     EXPECTED = {"discover", "fingerprint", "cameras", "yoosee", "audit", "rssi",
-                "egress", "watch", "assess", "harden", "gui"}
+                "egress", "watch", "assess", "harden", "gui", "identify"}
+
+    def test_identify_parses_target(self):
+        args = cli.build_parser().parse_args(["identify", "-t", "10.0.0.5"])
+        self.assertEqual(args.func, cli._cmd_identify)
+        self.assertEqual(args.target, "10.0.0.5")
 
     def _subcommands(self):
         parser = cli.build_parser()
