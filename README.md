@@ -49,6 +49,21 @@ alone. The **active ARP sweep** needs `scapy` plus raw-socket privileges:
 
 Without those, the tool automatically falls back to passive mode and tells you.
 
+## GUI
+
+Prefer buttons to flags? Launch the local dashboard — a cyberpunk hacker-console
+(neon, scanlines, glitch, Web-Audio blips) that drives every phase:
+
+```bash
+python -m wifirecon gui
+```
+
+It serves a single page on `127.0.0.1` only (no external access), opens your
+browser, and runs discover / fingerprint / cameras / yoosee / audit / rssi from
+tiles. The API is locked to localhost with a Host-header check and a per-launch
+token, and each action still goes through the authorization gate — press
+**JACK IN** to confirm the network is yours before anything runs.
+
 ## Usage
 
 ```bash
@@ -137,6 +152,8 @@ wifirecon/
   audit.py       Phase 5: RTSP access & default-credential test + opt-in proof grab
   oui.py         MAC → vendor, with randomized-MAC detection
   report.py      Markdown / JSON output, reverse-DNS
+  webgui.py      localhost web dashboard server + run_action dispatch
+  gui.html       the cyberpunk single-page UI (served by webgui)
   cli.py         argparse command line
 tests/           unit tests (pure logic; no network or privileges needed)
 ```

@@ -16,6 +16,7 @@ from . import cameras
 from . import yoosee
 from . import audit as audit_mod
 from . import rssi
+from . import webgui
 
 
 def _cmd_discover(args):
@@ -210,6 +211,10 @@ def _cmd_rssi(args):
               f"smoothed {state['ema']:.1f} dBm.")
 
 
+def _cmd_gui(args):
+    webgui.serve(port=args.port, open_browser=not args.no_browser)
+
+
 def build_parser():
     p = argparse.ArgumentParser(prog="wifirecon",
                                 description="Audit a Wi-Fi network you own or are "
@@ -327,6 +332,14 @@ def build_parser():
     rs.add_argument("-y", "--yes", action="store_true",
                     help="record authorization without prompting (own networks)")
     rs.set_defaults(func=_cmd_rssi)
+
+    g = sub.add_parser("gui",
+                       help="launch the local cyberpunk web dashboard (localhost)")
+    g.add_argument("--port", type=int, default=0,
+                   help="port to bind on 127.0.0.1 (default: an free one)")
+    g.add_argument("--no-browser", action="store_true",
+                   help="don't open the browser automatically")
+    g.set_defaults(func=_cmd_gui)
     return p
 
 
