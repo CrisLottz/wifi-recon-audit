@@ -99,9 +99,13 @@ falling back to `randomized MAC` / `unknown device`. The same label shows in the
 >
 > The mDNS listener binds to your primary interface, so it still works on a host
 > with virtual adapters (Hyper-V, VMs) where it would otherwise pick the wrong
-> one. If a scan reports `mDNS: 0 responders`, allow `python` through the firewall
-> (inbound UDP 5353), make sure the phone is unlocked, and point the targeted
-> lookup at it: `wifirecon identify --target <ip>` asks one host what it is.
+> one. If a scan reports `mDNS: 0 responders`, multicast is being dropped (the
+> firewall on UDP 5353, or the gateway not relaying multicast between wired and
+> Wi-Fi). Point the targeted lookup at the device instead:
+> `wifirecon identify --target <ip>` sends a **unicast** query straight to that
+> IP — the reply comes back through the firewall's stateful path, so it works
+> where listening for multicast does not. Keep the phone unlocked; a locked or
+> non-advertising device still answers nothing.
 
 Below the output stream is a **real terminal** (black, at the bottom): it mirrors
 the equivalent `python -m wifirecon …` command and live output of whatever button

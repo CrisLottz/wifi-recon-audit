@@ -261,18 +261,58 @@ class TestFingerprint(unittest.TestCase):
                                iface_ip="192.168.0.9")
         self.assertEqual(m.call_args.kwargs.get("iface_ip"), "192.168.0.9")
 
-    def test_device_info_for_returns_model(self):
-        with mock.patch.object(fingerprint, "mdns_discover", return_value=(
-                {"192.168.0.11": {"names": {"x-iphone.local"},
-                                  "services": {"_device-info._tcp.local."},
-                                  "model": "iPhone15,2"}}, "")):
+    def test_model_from_txt_list(self):
+        self.assertEqual(
+            fingerprint._model_from_txt([b"foo=bar", b"model=iPhone15,2"]),
+            "iPhone15,2")
+
+    def test_model_from_txt_blob_and_am(self):
+        # a raw length-prefixed TXT blob (control chars join entries)
+        self.assertEqual(
+            fingerprint._model_from_txt(b"\x09am=AppleTV5,3"), "AppleTV5,3")
+
+    def test_model_from_txt_empty(self):
+        self.assertEqual(fingerprint._model_from_txt(None), "")
+        self.assertEqual(fingerprint._model_from_txt([b"ipv=4"]), "")
+
+    def test_dns_roundtrip_parses_model(self):
+        try:
+            from scapy.all import DNS, DNSRR
+        except Exception:
+            self.skipTest("scapy not available")
+        resp = DNS(qr=1, an=DNSRR(rrname="alex._device-info._tcp.local",
+                                  type="TXT", rdata=[b"model=iPhone15,2"]))
+        parsed = DNS(bytes(resp))
+        rrs = fingerprint._dns_rrs(parsed, DNSRR)
+        models = [fingerprint._model_from_txt(getattr(rr, "rdata", None))
+                  for rr in rrs]
+        self.assertIn("iPhone15,2", models)
+
+    def test_device_info_for_unicast_hit(self):
+        with mock.patch.object(fingerprint, "mdns_unicast", return_value=(
+                {"names": {"alex-iphone.local"}, "model": "iPhone15,2"}, "")), \
+             mock.patch.object(fingerprint, "mdns_discover") as browse:
             info, note = fingerprint.device_info_for("192.168.0.11",
                                                      iface_ip="192.168.0.9")
+        self.assertEqual(info["model"], "iPhone15,2")
         self.assertEqual(note, "")
+        browse.assert_not_called()   # unicast answered, no multicast fallback
+
+    def test_device_info_for_browse_fallback(self):
+        with mock.patch.object(fingerprint, "mdns_unicast",
+                               return_value=({}, "")), \
+             mock.patch.object(fingerprint, "mdns_discover", return_value=(
+                 {"192.168.0.11": {"names": {"x-iphone.local"},
+                                   "services": {"_device-info._tcp.local."},
+                                   "model": "iPhone15,2"}}, "")):
+            info, note = fingerprint.device_info_for("192.168.0.11",
+                                                     iface_ip="192.168.0.9")
         self.assertEqual(info["model"], "iPhone15,2")
 
     def test_device_info_for_absent_host(self):
-        with mock.patch.object(fingerprint, "mdns_discover",
+        with mock.patch.object(fingerprint, "mdns_unicast",
+                               return_value=({}, "")), \
+             mock.patch.object(fingerprint, "mdns_discover",
                                return_value=({}, "")):
             info, note = fingerprint.device_info_for("192.168.0.11",
                                                      iface_ip="192.168.0.9")
@@ -280,7 +320,9 @@ class TestFingerprint(unittest.TestCase):
         self.assertEqual(note, "")
 
     def test_device_info_for_no_zeroconf(self):
-        with mock.patch.object(fingerprint, "mdns_discover",
+        with mock.patch.object(fingerprint, "mdns_unicast",
+                               return_value=({}, "")), \
+             mock.patch.object(fingerprint, "mdns_discover",
                                return_value=({}, "zeroconf not installed")):
             info, note = fingerprint.device_info_for("192.168.0.11",
                                                      iface_ip="192.168.0.9")

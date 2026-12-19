@@ -20,6 +20,7 @@ The signals are folded back into each Host as a friendly hostname, a guessed
 device type, and labels (e.g. "camera?").
 """
 
+import re
 import socket
 import time
 
@@ -290,17 +291,147 @@ _APPLE_SERVICES = [
 ]
 
 
-def device_info_for(ip, *, timeout=3.0, iface_ip=None):
-    """Point an interface-bound mDNS browse at the Apple service types and return
-    what the host at `ip` announced: ({names, services, model}, note).
+def _model_from_txt(rdata):
+    """Pull a model (`model=` or AirPlay `am=`) from a TXT record's data, whether
+    scapy gives it as a list of byte strings or one length-prefixed blob."""
+    items = list(rdata) if isinstance(rdata, (list, tuple)) else ([rdata] if rdata else [])
+    vals = {}
+    for t in items:
+        if isinstance(t, (bytes, bytearray)):
+            try:
+                t = t.decode("utf-8", "replace")
+            except Exception:
+                continue
+        # a raw blob joins entries with their length byte (a control char)
+        for part in re.split(r"[\x00-\x1f]", t):
+            if "=" in part:
+                k, _, v = part.partition("=")
+                k, v = k.strip().lower(), v.strip()
+                if k in ("model", "am") and v:
+                    vals[k] = v
+    return vals.get("model") or vals.get("am") or ""
 
-    Returns ({}, note) when zeroconf is missing, ({}, '') when the host did not
-    answer (asleep, mDNS blocked, or simply not advertising)."""
+
+def _dns_rrs(resp, DNSRR):
+    """Flatten the answer/authority/additional RRs of a scapy DNS packet.
+
+    Handles both scapy layouts: a payload chain of DNSRR (older) and a list-like
+    of DNSRR (scapy >= 2.5)."""
+    out = []
+    for section in ("an", "ns", "ar"):
+        rr = getattr(resp, section, None)
+        if rr is None:
+            continue
+        if isinstance(rr, DNSRR):
+            guard = 0
+            while isinstance(rr, DNSRR) and guard < 120:
+                out.append(rr)
+                rr = rr.payload
+                guard += 1
+        else:
+            try:
+                out.extend(list(rr))
+            except TypeError:
+                pass
+    return out
+
+
+def mdns_unicast(ip, *, timeout=2.0, iface_ip=None, service_types=None):
+    """Ask one host directly over unicast mDNS what it is: ({names, services,
+    model}, note).
+
+    Sends a QU (unicast-response) query straight to ip:5353, so the answer comes
+    back to our own socket through the firewall's stateful path — it works where
+    listening for multicast fails (inbound 5353 blocked, the gateway not relaying
+    multicast between wired and Wi-Fi). Needs scapy to build/parse the packet."""
+    try:
+        from scapy.all import DNS, DNSQR, DNSRR
+    except Exception:
+        return {}, "scapy not installed — unicast mDNS skipped"
+    service_types = service_types or _APPLE_SERVICES
+    # QU bit = top bit of qclass (0x8000) | IN (1).
+    qd = [DNSQR(qname="_services._dns-sd._udp.local", qtype="PTR", qclass=0x8001)]
+    for st in service_types:
+        qd.append(DNSQR(qname=st.rstrip("."), qtype="PTR", qclass=0x8001))
+    try:
+        pkt = bytes(DNS(id=0, rd=0, qd=qd))
+    except Exception as exc:
+        return {}, f"could not build query: {exc}"
+
+    def _attempt(bind):
+        s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        names, services, model = set(), set(), ""
+        try:
+            if bind and iface_ip:
+                try:
+                    s.bind((iface_ip, 0))
+                except OSError:
+                    pass
+            s.settimeout(timeout)
+            s.sendto(pkt, (ip, 5353))
+            end = time.monotonic() + timeout
+            while time.monotonic() < end:
+                try:
+                    data, addr = s.recvfrom(9000)
+                except (socket.timeout, OSError):
+                    break
+                if addr[0] != ip:
+                    continue
+                try:
+                    resp = DNS(data)
+                except Exception:
+                    continue
+                for rr in _dns_rrs(resp, DNSRR):
+                    rrname = getattr(rr, "rrname", b"")
+                    if isinstance(rrname, bytes):
+                        rrname = rrname.decode("utf-8", "replace")
+                    rrname = str(rrname).rstrip(".")
+                    rtype = getattr(rr, "type", None)
+                    if rtype == 16:  # TXT
+                        m = _model_from_txt(getattr(rr, "rdata", None))
+                        if m and not model:
+                            model = m
+                    elif rtype in (12, 33) and rrname:  # PTR / SRV
+                        services.add(rrname)
+                    elif rtype == 1 and rrname:  # A
+                        names.add(rrname)
+        except OSError as exc:
+            return None, exc
+        finally:
+            s.close()
+        info = {}
+        if names:
+            info["names"] = names
+        if services:
+            info["services"] = services
+        if model:
+            info["model"] = model
+        return info, None
+
+    info, err = _attempt(True)
+    if err is not None and iface_ip:
+        info, err = _attempt(False)   # retry unbound (e.g. loopback targets)
+    if err is not None:
+        return {}, f"send failed: {err}"
+    return info, ""
+
+
+def device_info_for(ip, *, timeout=3.0, iface_ip=None):
+    """Return what the host at `ip` announces over mDNS: ({names, services,
+    model}, note).
+
+    Tries a direct unicast query first (works when multicast is blocked), then
+    falls back to an interface-bound multicast browse. ({}, '') means the host did
+    not answer (asleep, mDNS blocked both ways, or simply not advertising)."""
     if iface_ip is None:
         from . import net as _net
         iface_ip = _net.primary_ipv4()
-    found, note = mdns_discover(timeout=timeout, service_types=_APPLE_SERVICES,
-                                iface_ip=iface_ip)
-    if note:
-        return {}, note
-    return found.get(ip, {}), ""
+    info, unote = mdns_unicast(ip, timeout=min(timeout, 2.5), iface_ip=iface_ip)
+    if info.get("model"):
+        return info, ""
+    found, bnote = mdns_discover(timeout=timeout, service_types=_APPLE_SERVICES,
+                                 iface_ip=iface_ip)
+    binfo = found.get(ip, {})
+    if binfo.get("model") or binfo:
+        return binfo, bnote
+    return info, (bnote or unote)
