@@ -2,8 +2,15 @@ import json
 import unittest
 from unittest import mock
 
-from wifirecon import oui, report, net, fingerprint, cameras, yoosee, audit
+from wifirecon import oui, report, net, fingerprint, cameras, yoosee, audit, rssi
 from wifirecon.discovery import Host, _normalize_mac, arp_table
+
+
+class _FakePkt:
+    """Stand-in for a scapy frame: just the attributes rssi.py reads."""
+    def __init__(self, dBm_AntSignal=None, addr1=None, addr2=None, addr3=None):
+        self.dBm_AntSignal = dBm_AntSignal
+        self.addr1, self.addr2, self.addr3 = addr1, addr2, addr3
 
 
 class TestOui(unittest.TestCase):
@@ -308,6 +315,43 @@ class TestAudit(unittest.TestCase):
         with mock.patch.object(audit, "_rtsp_exchange", side_effect=fake):
             results, verdict = audit.audit_camera("1.2.3.4", paths=["/", "/onvif1"])
         self.assertEqual(verdict, "open-no-auth")
+
+
+class TestRssi(unittest.TestCase):
+    def test_ema_first_sample(self):
+        self.assertEqual(rssi.ema(None, -50), -50)
+
+    def test_ema_smooths(self):
+        self.assertAlmostEqual(rssi.ema(-50, -60, alpha=0.5), -55.0)
+
+    def test_dbm_bar_near_is_full(self):
+        bar = rssi.dbm_bar(rssi.NEAR_DBM, width=10)
+        self.assertEqual(bar, "[##########]")
+
+    def test_dbm_bar_far_is_empty(self):
+        bar = rssi.dbm_bar(rssi.FAR_DBM, width=10)
+        self.assertEqual(bar, "[----------]")
+
+    def test_dbm_bar_clamps_out_of_range(self):
+        self.assertEqual(rssi.dbm_bar(-10, width=8), "[########]")
+        self.assertEqual(rssi.dbm_bar(-120, width=8), "[--------]")
+
+    def test_dbm_quality_levels(self):
+        self.assertIn("VERY CLOSE", rssi.dbm_quality(-40))
+        self.assertIn("room", rssi.dbm_quality(-55))
+        self.assertIn("weak", rssi.dbm_quality(-95))
+
+    def test_frame_signal_reads_dbm(self):
+        self.assertEqual(rssi.frame_signal(_FakePkt(dBm_AntSignal=-47)), -47)
+
+    def test_frame_signal_none_when_absent(self):
+        self.assertIsNone(rssi.frame_signal(_FakePkt()))
+
+    def test_frame_matches_on_any_address(self):
+        pkt = _FakePkt(addr2="FC:23:CD:6B:8A:FB")
+        self.assertTrue(rssi.frame_matches(pkt, "fc:23:cd:6b:8a:fb"))
+        self.assertFalse(rssi.frame_matches(_FakePkt(addr1="aa:bb:cc:dd:ee:ff"),
+                                            "fc:23:cd:6b:8a:fb"))
 
 
 if __name__ == "__main__":
