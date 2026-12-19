@@ -13,6 +13,7 @@ from . import __version__, consent, net, report
 from .discovery import discover
 from . import fingerprint
 from . import cameras
+from . import yoosee
 
 
 def _cmd_discover(args):
@@ -96,6 +97,36 @@ def _cmd_cameras(args):
         print(text)
 
 
+def _cmd_yoosee(args):
+    iface_ip = args.iface_ip or net.primary_ipv4()
+    if not iface_ip:
+        sys.exit("Could not detect a local interface; pass one with --iface-ip.")
+    scope = yoosee.scope_for(iface_ip)
+    try:
+        consent.ensure_authorized(scope, assume_yes=args.yes)
+    except PermissionError as exc:
+        sys.exit(str(exc))
+
+    found = yoosee.discover(iface_ip, bcast=args.bcast, seconds=args.seconds,
+                            do_active=not args.passive, do_passive=not args.active)
+
+    if args.json:
+        import json
+        print(json.dumps({"scope": scope, "iface_ip": iface_ip,
+                          "cameras": found}, indent=2))
+        return
+    if not found:
+        print(f"No Yoosee/Gwell cameras answered on {scope} "
+              f"(probe {yoosee.PROBE_PORT} / beacon {yoosee.BEACON_PORT}).")
+        return
+    print(f"Yoosee/Gwell cameras on {scope}:")
+    for ip in sorted(found, key=lambda s: tuple(int(p) for p in s.split("."))):
+        info = found[ip]
+        via = ", ".join(info["via"])
+        dev = f"  device-id {info['device_id']}" if info["device_id"] else ""
+        print(f"  {ip}  (via {via}){dev}")
+
+
 def build_parser():
     p = argparse.ArgumentParser(prog="wifirecon",
                                 description="Audit a Wi-Fi network you own or are "
@@ -164,6 +195,24 @@ def build_parser():
     c.add_argument("-y", "--yes", action="store_true",
                    help="record authorization without prompting (own networks)")
     c.set_defaults(func=_cmd_cameras)
+
+    y = sub.add_parser("yoosee",
+                       help="find Yoosee/Gwell cameras without the app: UDP 8899 "
+                            "probe + passive :10167 announce beacon")
+    y.add_argument("--iface-ip",
+                   help="local interface IP to use (default: auto-detected)")
+    y.add_argument("--bcast",
+                   help="subnet broadcast address (default: the iface /24 broadcast)")
+    y.add_argument("--seconds", type=float, default=10.0,
+                   help="listen/probe window in seconds (default: 10)")
+    y.add_argument("--passive", action="store_true",
+                   help="only listen for the :10167 beacon; send no probe")
+    y.add_argument("--active", action="store_true",
+                   help="only send the 8899 probe; skip the passive beacon listen")
+    y.add_argument("--json", action="store_true", help="output JSON, not text")
+    y.add_argument("-y", "--yes", action="store_true",
+                   help="record authorization without prompting (own networks)")
+    y.set_defaults(func=_cmd_yoosee)
     return p
 
 
