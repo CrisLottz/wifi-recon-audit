@@ -68,6 +68,12 @@ python -m wifirecon cameras -o reports/home.md
 # method (e.g. Yoosee/Gwell's USER_CMD_SET) names the family and flags cameras
 # that never answer ONVIF/SSDP. Skip it with --no-rtsp.
 
+# Yoosee/Gwell cameras without the app: replay the app's UDP 8899 LAN-search probe
+# and passively listen for the camera's :10167 cloud-announce beacon.
+python -m wifirecon yoosee
+python -m wifirecon yoosee --passive        # listen only; send nothing
+python -m wifirecon yoosee --seconds 30 --json
+
 # No privileges / no Npcap? Read the ARP table only, send no packets:
 python -m wifirecon discover --passive
 
@@ -97,6 +103,7 @@ The toolkit is built in phases; each attaches as its own subcommand.
 | 1 | **Discovery** — ARP sweep / ARP-table, IP·MAC·vendor, reverse-DNS | ✅ done |
 | 2 | **Fingerprinting** — SSDP/UPnP + mDNS/Bonjour → device type & friendly name | ✅ done |
 | 3 | **Camera hunting** — probe RTSP/ONVIF/vendor ports, ONVIF WS-Discovery, and an RTSP Allow-header fingerprint (Yoosee/Gwell `USER_CMD_SET`) | ✅ done |
+| 3b | **Yoosee/Gwell discovery** — replay the app's UDP 8899 LAN-search probe + passive `:10167` announce-beacon listener (`yoosee` subcommand) | ✅ done |
 | 4 | **RSSI proximity** — live signal meter to locate a device by walking around | planned |
 | 5 | **Security audit** — test default RTSP paths & factory credentials on *your* cameras, save a proof snapshot | planned |
 
@@ -112,7 +119,8 @@ wifirecon/
   net.py         subnet / interface detection (no hard-coded ranges)
   discovery.py   Phase 1: Host records from an active sweep or the ARP table
   fingerprint.py Phase 2: SSDP/UPnP + mDNS device-type identification
-  cameras.py     Phase 3: camera-port scan + ONVIF WS-Discovery
+  cameras.py     Phase 3: camera-port scan + ONVIF WS-Discovery + RTSP fingerprint
+  yoosee.py      Yoosee/Gwell UDP discovery: 8899 probe + :10167 beacon listener
   oui.py         MAC → vendor, with randomized-MAC detection
   report.py      Markdown / JSON output, reverse-DNS
   cli.py         argparse command line

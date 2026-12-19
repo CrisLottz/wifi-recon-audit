@@ -2,7 +2,7 @@ import json
 import unittest
 from unittest import mock
 
-from wifirecon import oui, report, net, fingerprint, cameras
+from wifirecon import oui, report, net, fingerprint, cameras, yoosee
 from wifirecon.discovery import Host, _normalize_mac, arp_table
 
 
@@ -192,6 +192,50 @@ class TestFingerprint(unittest.TestCase):
         fingerprint._apply(host, "IP camera (Dahua)", "camera?")
         fingerprint._apply(host, "IP camera (Dahua)", "camera?")
         self.assertEqual(host.labels, ["IP camera (Dahua)", "camera?"])
+
+
+class TestYoosee(unittest.TestCase):
+    # the real :10167 announce beacon captured from a camera (first bytes)
+    BEACON = bytes.fromhex(
+        "010000000000"                          # 6-byte header
+        + "3366393337396338636333623432376662")  # ASCII "3f9379c8cc3b427fb"
+
+    def test_build_probe_length_and_magic(self):
+        p = yoosee.build_probe(0x42)
+        self.assertEqual(len(p), 28)
+        self.assertEqual(p[:2], b"\x70\x02")   # magic
+        self.assertEqual(p[2:4], b"\x1c\x00")  # length = 28
+        self.assertEqual(p[12], 0x42)          # sequence byte
+
+    def test_build_probe_only_seq_varies(self):
+        a, b = yoosee.build_probe(1), yoosee.build_probe(2)
+        self.assertEqual(a[:12], b[:12])
+        self.assertEqual(a[13:], b[13:])
+        self.assertNotEqual(a[12], b[12])
+
+    def test_is_own_probe_detects_echo(self):
+        self.assertTrue(yoosee._is_own_probe(yoosee.build_probe(200)))
+        self.assertFalse(yoosee._is_own_probe(self.BEACON))
+
+    def test_parse_beacon_extracts_device_id(self):
+        self.assertEqual(yoosee.parse_beacon(self.BEACON),
+                         "3f9379c8cc3b427fb")
+
+    def test_parse_beacon_none(self):
+        self.assertEqual(yoosee.parse_beacon(b"\x01\x02\x03nothinghere"), "")
+
+    def test_scope_for(self):
+        self.assertEqual(yoosee.scope_for("192.168.0.18"), "192.168.0.0/24")
+
+    def test_discover_merges_sources(self):
+        with mock.patch.object(yoosee, "active_probe",
+                               return_value={"192.168.0.20": b"x"}), \
+             mock.patch.object(yoosee, "passive_listen",
+                               return_value={"192.168.0.20": "deadbeef"}):
+            out = yoosee.discover("192.168.0.18", seconds=0)
+        self.assertEqual(out["192.168.0.20"]["device_id"], "deadbeef")
+        self.assertEqual(sorted(out["192.168.0.20"]["via"]),
+                         ["10167-beacon", "8899-probe"])
 
 
 if __name__ == "__main__":
