@@ -17,6 +17,9 @@ class TestOui(unittest.TestCase):
     def test_unknown_returns_blank(self):
         self.assertEqual(oui.vendor("08:00:27:00:00:01"), "")
 
+    def test_bilian_yoosee_vendor(self):
+        self.assertIn("Bilian", oui.vendor("FC:23:CD:6B:8A:FB"))
+
     def test_short_mac(self):
         self.assertEqual(oui.vendor("40:16"), "")
 
