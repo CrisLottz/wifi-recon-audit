@@ -28,7 +28,12 @@ import time
 
 # RTSP paths cheap cameras commonly expose; Yoosee/Gwell favours /onvif1.
 DEFAULT_PATHS = ("/", "/onvif1", "/onvif1/track1", "/live/ch0", "/11", "/12",
-                 "/0", "/media/video1")
+                 "/0", "/media/video1",
+                 # documented vendor stream paths (Phase 5 / VIEW on known brands)
+                 "/Streaming/Channels/101",            # Hikvision
+                 "/cam/realmonitor?channel=1&subtype=0",  # Dahua
+                 "/h264Preview_01_main",               # Reolink
+                 "/media/video1/video")                # Uniview
 
 # factory credentials to try when a path demands auth. Empty password included
 # because many of these ship with admin / no password.

@@ -117,7 +117,7 @@ class TestCameras(unittest.TestCase):
         hosts = [Host(ip="192.168.1.50", mac="40:16:3b:aa:bb:cc")]
         with mock.patch.object(cameras, "scan_ports", return_value=[554, 8000]), \
              mock.patch.object(cameras, "ws_discovery", return_value={}), \
-             mock.patch.object(cameras, "rtsp_options", return_value=set()):
+             mock.patch.object(cameras, "rtsp_probe", return_value=(set(), "")):
             out, note = cameras.hunt(hosts, scope="192.168.1.0/24")
         self.assertIn("camera (likely)", out[0].labels)
         self.assertEqual(out[0].open_ports, [554, 8000])
@@ -153,8 +153,8 @@ class TestRtspFingerprint(unittest.TestCase):
         hosts = [Host(ip="192.168.0.20", mac="fc:23:cd:6b:8a:fb")]
         with mock.patch.object(cameras, "scan_ports", return_value=[554]), \
              mock.patch.object(cameras, "ws_discovery", return_value={}), \
-             mock.patch.object(cameras, "rtsp_options",
-                               return_value={"USER_CMD_SET", "DESCRIBE"}):
+             mock.patch.object(cameras, "rtsp_probe",
+                               return_value=({"USER_CMD_SET", "DESCRIBE"}, "")):
             out, note = cameras.hunt(hosts, scope="192.168.0.0/24")
         self.assertIn("IP camera (Yoosee/Gwell family)", out[0].labels)
         self.assertIn("camera (likely)", out[0].labels)
@@ -163,10 +163,44 @@ class TestRtspFingerprint(unittest.TestCase):
         hosts = [Host(ip="192.168.0.20", mac="fc:23:cd:6b:8a:fb")]
         with mock.patch.object(cameras, "scan_ports", return_value=[554]), \
              mock.patch.object(cameras, "ws_discovery", return_value={}), \
-             mock.patch.object(cameras, "rtsp_options") as rtsp:
+             mock.patch.object(cameras, "rtsp_probe") as rtsp:
             out, note = cameras.hunt(hosts, scope="192.168.0.0/24", rtsp=False)
         rtsp.assert_not_called()
         self.assertNotIn("IP camera (Yoosee/Gwell family)", out[0].labels)
+
+    def test_parse_server_and_vendor(self):
+        resp = ("RTSP/1.0 200 OK\r\nCSeq: 1\r\n"
+                "Server: H264DVR 1.0\r\n\r\n")
+        self.assertEqual(cameras.parse_server(resp), "H264DVR 1.0")
+        self.assertEqual(cameras.rtsp_server_vendor("H264DVR 1.0"),
+                         "Xiongmai (H264DVR)")
+
+    def test_rtsp_server_vendor_brand_token(self):
+        self.assertEqual(cameras.rtsp_server_vendor("Hikvision/V5.5"), "Hikvision")
+        self.assertEqual(cameras.rtsp_server_vendor("Apache/2.4"), "")
+
+    def test_vendor_by_path_matches_hikvision(self):
+        def status(ip, port, path, timeout=2.0):
+            return 401 if "Streaming/Channels" in path else 404
+        with mock.patch.object(cameras, "rtsp_path_status", side_effect=status):
+            self.assertEqual(cameras.rtsp_vendor_by_path("1.2.3.4", 554),
+                             "Hikvision")
+
+    def test_vendor_by_path_none(self):
+        with mock.patch.object(cameras, "rtsp_path_status", return_value=404):
+            self.assertEqual(cameras.rtsp_vendor_by_path("1.2.3.4", 554), "")
+
+    def test_hunt_vendor_from_path(self):
+        hosts = [Host(ip="192.168.0.30", mac="aa:bb:cc:dd:ee:ff")]
+        with mock.patch.object(cameras, "scan_ports", return_value=[554]), \
+             mock.patch.object(cameras, "ws_discovery", return_value={}), \
+             mock.patch.object(cameras, "rtsp_probe",
+                               return_value=(set(), "Server: foo")), \
+             mock.patch.object(cameras, "rtsp_vendor_by_path",
+                               return_value="Dahua"):
+            out, note = cameras.hunt(hosts, scope="192.168.0.0/24")
+        self.assertIn("IP camera (Dahua)", out[0].labels)
+        self.assertIn("camera (likely)", out[0].labels)
 
 
 class TestReportPorts(unittest.TestCase):

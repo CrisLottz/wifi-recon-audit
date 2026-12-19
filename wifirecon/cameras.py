@@ -12,7 +12,11 @@ both on hosts already discovered and in scope:
   a camera and reveals its management address.
 * an RTSP OPTIONS fingerprint on any host with RTSP open: a vendor-specific
   method in the Allow header (e.g. Yoosee/Gwell's USER_CMD_SET) names the
-  firmware family and flags cameras that stay silent to ONVIF and SSDP/mDNS.
+  firmware family and flags cameras that stay silent to ONVIF and SSDP/mDNS. The
+  `Server:` banner is recorded as evidence, and -- when ports/Allow name no
+  vendor -- a self-reported brand token or a recognized vendor stream path
+  (Hikvision /Streaming/Channels/101, Dahua /cam/realmonitor, Reolink) is used,
+  all without credentials.
 
 Each host gets its open camera-ports recorded, a camera-likelihood score from
 the signals, a `camera?` / `camera (likely)` label, and a vendor guess when a
@@ -68,6 +72,33 @@ RTSP_METHOD_FAMILY = {
 
 # a vendor-specific RTSP method is a strong, on-its-own camera signal
 RTSP_FAMILY_WEIGHT = 5
+
+# Map an RTSP `Server:` banner to a vendor. Keys are matched as lowercase
+# substrings, so a hit means the device literally identified itself -- no guessed
+# strings. 'h264dvr' and 'live555' are the documented exceptions (a product/stack
+# name rather than a brand word).
+RTSP_SERVER_VENDORS = {
+    "dahua": "Dahua",
+    "hikvision": "Hikvision",
+    "reolink": "Reolink",
+    "uniview": "Uniview",
+    "axis": "Axis",
+    "hipcam": "Hipcam/OEM",
+    "h264dvr": "Xiongmai (H264DVR)",
+    "live555": "live555 (generic RTSP stack)",
+}
+
+# Credential-free vendor fingerprint by stream path: an unauthenticated DESCRIBE
+# that the camera recognizes (200 open, or 401/403 auth-required) on one of these
+# paths names the vendor; 404/454 rules it out. Paths are the documented ones.
+RTSP_VENDOR_PATHS = (
+    ("/Streaming/Channels/101", "Hikvision"),
+    ("/cam/realmonitor?channel=1&subtype=0", "Dahua"),
+    ("/h264Preview_01_main", "Reolink"),
+)
+
+# RTSP status codes that mean "this path exists on this device" (vendor match).
+_PATH_PRESENT = {200, 401, 403}
 
 
 def check_port(ip, port, timeout=1.0):
@@ -163,12 +194,30 @@ def rtsp_family(methods):
     return ""
 
 
-def rtsp_options(ip, port, timeout=2.0):
-    """Send one unauthenticated RTSP OPTIONS and return the advertised methods.
+_SERVER_RE = re.compile(r"^Server:\s*(.+?)\s*$", re.IGNORECASE | re.MULTILINE)
 
-    The Allow header is present even on a 405 response, and that header is what
-    carries the fingerprint — so this needs no credentials, pulls no stream and
-    saves nothing. Returns an empty set on any connection/parse failure."""
+
+def parse_server(response_text):
+    """Return the RTSP `Server:` banner, or '' when the response has none."""
+    m = _SERVER_RE.search(response_text)
+    return m.group(1) if m else ""
+
+
+def rtsp_server_vendor(server):
+    """Map a `Server:` banner to a vendor, or '' when nothing matches."""
+    low = (server or "").lower()
+    for token, vendor in RTSP_SERVER_VENDORS.items():
+        if token in low:
+            return vendor
+    return ""
+
+
+def rtsp_probe(ip, port, timeout=2.0):
+    """One unauthenticated RTSP OPTIONS -> (methods set, server banner).
+
+    The Allow header is present even on a 405, and that header plus the Server
+    banner are the fingerprint -- no credentials, no stream, nothing saved.
+    Returns (empty set, '') on any connection/parse failure."""
     req = (f"OPTIONS rtsp://{ip}:{port}/ RTSP/1.0\r\n"
            f"CSeq: 1\r\nUser-Agent: wifirecon\r\n\r\n").encode()
     try:
@@ -177,8 +226,42 @@ def rtsp_options(ip, port, timeout=2.0):
             s.sendall(req)
             data = s.recv(2048)
     except OSError:
-        return set()
-    return parse_allow(data.decode("latin-1", "replace"))
+        return set(), ""
+    text = data.decode("latin-1", "replace")
+    return parse_allow(text), parse_server(text)
+
+
+def rtsp_options(ip, port, timeout=2.0):
+    """Unauthenticated RTSP OPTIONS -> advertised methods (back-compat wrapper)."""
+    return rtsp_probe(ip, port, timeout)[0]
+
+
+def rtsp_path_status(ip, port, path, timeout=2.0):
+    """Unauthenticated RTSP DESCRIBE on `path` -> status code int, or None.
+
+    Sends no credentials and reads only the status line; a camera that knows the
+    path answers 200/401/403, one that does not answers 404/454."""
+    req = (f"DESCRIBE rtsp://{ip}:{port}{path} RTSP/1.0\r\n"
+           f"CSeq: 1\r\nAccept: application/sdp\r\nUser-Agent: wifirecon\r\n\r\n"
+           ).encode()
+    try:
+        with socket.create_connection((ip, port), timeout=timeout) as s:
+            s.settimeout(timeout)
+            s.sendall(req)
+            data = s.recv(1024)
+    except OSError:
+        return None
+    m = re.match(r"RTSP/\d\.\d\s+(\d{3})", data.decode("latin-1", "replace"))
+    return int(m.group(1)) if m else None
+
+
+def rtsp_vendor_by_path(ip, port, timeout=2.0):
+    """Probe the documented vendor stream paths; return the first vendor whose
+    path the device recognizes (status 200/401/403), else ''."""
+    for path, vendor in RTSP_VENDOR_PATHS:
+        if rtsp_path_status(ip, port, path, timeout) in _PATH_PRESENT:
+            return vendor
+    return ""
 
 
 def _classify(open_ports, onvif=False):
@@ -236,16 +319,31 @@ def hunt(hosts, *, timeout=1.0, workers=20, onvif_timeout=3.0, scope=None,
         score, vendor = _classify(host.open_ports, onvif=is_onvif)
 
         family = ""
+        server = ""
         if rtsp:
             rtsp_open = [p for p in host.open_ports if p in RTSP_PORTS]
             if rtsp_open:
-                methods = rtsp_options(host.ip, rtsp_open[0], timeout=rtsp_timeout)
+                port0 = rtsp_open[0]
+                methods, server = rtsp_probe(host.ip, port0, timeout=rtsp_timeout)
                 family = rtsp_family(methods)
+                if not vendor and not family:
+                    # banner first (self-reported), then a path the device knows
+                    pv = rtsp_server_vendor(server)
+                    if not pv:
+                        pv = rtsp_vendor_by_path(host.ip, port0, timeout=rtsp_timeout)
+                    if pv:
+                        vendor = pv
+                        score += RTSP_FAMILY_WEIGHT
+                        fp_count += 1
 
         if is_onvif and "ONVIF camera" not in host.labels:
             host.labels.append("ONVIF camera")
         if vendor:
             tag = f"IP camera ({vendor})"
+            if tag not in host.labels:
+                host.labels.append(tag)
+        if server:
+            tag = f"RTSP: {server[:48]}"
             if tag not in host.labels:
                 host.labels.append(tag)
         if family:
