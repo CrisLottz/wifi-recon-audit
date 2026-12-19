@@ -79,7 +79,9 @@ def _cmd_cameras(args):
         method = f"{method}; {fp_note}"
     hosts, cam_note = cameras.hunt(hosts, timeout=args.port_timeout,
                                    workers=args.workers,
-                                   onvif_timeout=args.onvif_timeout, scope=scope)
+                                   onvif_timeout=args.onvif_timeout, scope=scope,
+                                   rtsp=not args.no_rtsp,
+                                   rtsp_timeout=args.rtsp_timeout)
     method = f"{method}; {cam_note}"
     if not args.no_resolve:
         report.resolve_hostnames(hosts)
@@ -147,6 +149,10 @@ def build_parser():
                    help="ONVIF WS-Discovery listen window in seconds (default: 3)")
     c.add_argument("--workers", type=int, default=20,
                    help="concurrent port probes per host (default: 20)")
+    c.add_argument("--no-rtsp", action="store_true",
+                   help="skip the RTSP OPTIONS fingerprint (Allow-header vendor id)")
+    c.add_argument("--rtsp-timeout", type=float, default=2.0,
+                   help="RTSP fingerprint connect/read timeout in seconds (default: 2)")
     c.add_argument("--fingerprint", action="store_true",
                    help="also run Phase 2 (SSDP/mDNS) for extra device hints")
     c.add_argument("--mdns-timeout", type=float, default=3.0,

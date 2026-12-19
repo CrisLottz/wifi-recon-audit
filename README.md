@@ -64,6 +64,10 @@ python -m wifirecon fingerprint -o reports/home.md
 # Phase 3 — find cameras by their ports + ONVIF reply (add --fingerprint for SSDP/mDNS)
 python -m wifirecon cameras -o reports/home.md
 
+# Hosts with RTSP open also get an OPTIONS fingerprint: a vendor-specific Allow
+# method (e.g. Yoosee/Gwell's USER_CMD_SET) names the family and flags cameras
+# that never answer ONVIF/SSDP. Skip it with --no-rtsp.
+
 # No privileges / no Npcap? Read the ARP table only, send no packets:
 python -m wifirecon discover --passive
 
@@ -92,7 +96,7 @@ The toolkit is built in phases; each attaches as its own subcommand.
 |-------|------|--------|
 | 1 | **Discovery** — ARP sweep / ARP-table, IP·MAC·vendor, reverse-DNS | ✅ done |
 | 2 | **Fingerprinting** — SSDP/UPnP + mDNS/Bonjour → device type & friendly name | ✅ done |
-| 3 | **Camera hunting** — probe RTSP/ONVIF/vendor ports + ONVIF WS-Discovery to isolate cameras | ✅ done |
+| 3 | **Camera hunting** — probe RTSP/ONVIF/vendor ports, ONVIF WS-Discovery, and an RTSP Allow-header fingerprint (Yoosee/Gwell `USER_CMD_SET`) | ✅ done |
 | 4 | **RSSI proximity** — live signal meter to locate a device by walking around | planned |
 | 5 | **Security audit** — test default RTSP paths & factory credentials on *your* cameras, save a proof snapshot | planned |
 

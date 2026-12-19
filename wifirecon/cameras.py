@@ -1,7 +1,7 @@
 """Phase 3 — camera hunting.
 
 Cheap residential cameras rarely announce themselves over SSDP/mDNS (Phase 2);
-they give themselves away by the ports they open. This phase does two things,
+they give themselves away by the ports they open. This phase does three things,
 both on hosts already discovered and in scope:
 
 * a TCP connect scan of the ports that stream video or manage cameras/DVRs
@@ -10,6 +10,9 @@ both on hosts already discovered and in scope:
 * an ONVIF WS-Discovery probe (SOAP over UDP multicast to 239.255.255.250:3702):
   ONVIF cameras answer with the URL of their device service, which both confirms
   a camera and reveals its management address.
+* an RTSP OPTIONS fingerprint on any host with RTSP open: a vendor-specific
+  method in the Allow header (e.g. Yoosee/Gwell's USER_CMD_SET) names the
+  firmware family and flags cameras that stay silent to ONVIF and SSDP/mDNS.
 
 Each host gets its open camera-ports recorded, a camera-likelihood score from
 the signals, a `camera?` / `camera (likely)` label, and a vendor guess when a
@@ -49,6 +52,22 @@ PORT_VENDOR = {
 
 # score at/above this on the weighted port signals => "camera (likely)"
 LIKELY_THRESHOLD = 3
+
+# RTSP ports worth fingerprinting for a vendor-specific Allow header.
+RTSP_PORTS = (554, 8554)
+
+# Non-standard RTSP methods that betray a firmware family. Yoosee/Gwell cameras
+# (Shenzhen Bilian OEM, sold under countless no-name brands) advertise
+# USER_CMD_SET — their audio/control backchannel — in the OPTIONS Allow header,
+# and they do it even when they answer "405 Method Not Allowed" to an
+# unauthenticated request. That makes them identifiable without credentials, the
+# vendor app, or an ONVIF/SSDP reply they never send.
+RTSP_METHOD_FAMILY = {
+    "USER_CMD_SET": "Yoosee/Gwell family",
+}
+
+# a vendor-specific RTSP method is a strong, on-its-own camera signal
+RTSP_FAMILY_WEIGHT = 5
 
 
 def check_port(ip, port, timeout=1.0):
@@ -122,6 +141,46 @@ def ws_discovery(timeout=3.0):
     return found
 
 
+_ALLOW_RE = re.compile(r"^Allow:\s*(.+)$", re.IGNORECASE | re.MULTILINE)
+
+
+def parse_allow(response_text):
+    """Return the RTSP methods from an `Allow:` header as an upper-cased set.
+
+    Tolerant of the sloppy headers these cameras emit (missing spaces after
+    commas, a trailing CR); returns an empty set when there is no Allow header."""
+    m = _ALLOW_RE.search(response_text)
+    if not m:
+        return set()
+    return {tok.strip().upper() for tok in m.group(1).split(",") if tok.strip()}
+
+
+def rtsp_family(methods):
+    """Map a set of RTSP methods to a firmware family, or '' if none matches."""
+    for method, family in RTSP_METHOD_FAMILY.items():
+        if method in methods:
+            return family
+    return ""
+
+
+def rtsp_options(ip, port, timeout=2.0):
+    """Send one unauthenticated RTSP OPTIONS and return the advertised methods.
+
+    The Allow header is present even on a 405 response, and that header is what
+    carries the fingerprint — so this needs no credentials, pulls no stream and
+    saves nothing. Returns an empty set on any connection/parse failure."""
+    req = (f"OPTIONS rtsp://{ip}:{port}/ RTSP/1.0\r\n"
+           f"CSeq: 1\r\nUser-Agent: wifirecon\r\n\r\n").encode()
+    try:
+        with socket.create_connection((ip, port), timeout=timeout) as s:
+            s.settimeout(timeout)
+            s.sendall(req)
+            data = s.recv(2048)
+    except OSError:
+        return set()
+    return parse_allow(data.decode("latin-1", "replace"))
+
+
 def _classify(open_ports, onvif=False):
     """Return (score, vendor) for a set of open ports (+ an ONVIF reply)."""
     score = sum(CAMERA_PORTS.get(p, ("", 0))[1] for p in open_ports)
@@ -135,9 +194,14 @@ def _classify(open_ports, onvif=False):
     return score, vendor
 
 
-def hunt(hosts, *, timeout=1.0, workers=20, onvif_timeout=3.0, scope=None):
+def hunt(hosts, *, timeout=1.0, workers=20, onvif_timeout=3.0, scope=None,
+         rtsp=True, rtsp_timeout=2.0):
     """Scan hosts for camera ports and run ONVIF discovery; annotate in place.
-    Returns (hosts, note). `scope` lets ONVIF add new in-scope IPs it reveals."""
+    Returns (hosts, note). `scope` lets ONVIF add new in-scope IPs it reveals.
+
+    When `rtsp` is set, hosts with an RTSP port open also get an OPTIONS
+    fingerprint: a vendor-specific Allow-header method (e.g. Yoosee/Gwell's
+    USER_CMD_SET) names the family and, on its own, marks the host a camera."""
     from .discovery import Host
     import ipaddress
 
@@ -165,16 +229,32 @@ def hunt(hosts, *, timeout=1.0, workers=20, onvif_timeout=3.0, scope=None):
         _host_for(ip)
 
     cam_count = 0
+    fp_count = 0
     for host in list(hosts):
         host.open_ports = scan_ports(host.ip, timeout=timeout, workers=workers)
         is_onvif = host.ip in onvif
         score, vendor = _classify(host.open_ports, onvif=is_onvif)
+
+        family = ""
+        if rtsp:
+            rtsp_open = [p for p in host.open_ports if p in RTSP_PORTS]
+            if rtsp_open:
+                methods = rtsp_options(host.ip, rtsp_open[0], timeout=rtsp_timeout)
+                family = rtsp_family(methods)
+
         if is_onvif and "ONVIF camera" not in host.labels:
             host.labels.append("ONVIF camera")
         if vendor:
             tag = f"IP camera ({vendor})"
             if tag not in host.labels:
                 host.labels.append(tag)
+        if family:
+            tag = f"IP camera ({family})"
+            if tag not in host.labels:
+                host.labels.append(tag)
+            score += RTSP_FAMILY_WEIGHT
+            fp_count += 1
+
         if score >= LIKELY_THRESHOLD:
             label = "camera (likely)"
             cam_count += 1
@@ -186,5 +266,6 @@ def hunt(hosts, *, timeout=1.0, workers=20, onvif_timeout=3.0, scope=None):
             host.labels.append(label)
 
     note = (f"port scan: {len(hosts)} hosts; ONVIF: {len(onvif)} responders; "
+            f"RTSP fingerprint: {fp_count} family match(es); "
             f"{cam_count} likely camera(s)")
     return hosts, note
