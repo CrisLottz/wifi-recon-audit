@@ -12,3 +12,6 @@ reports/
 /oui.txt
 wifirecon/__pycache__/
 tests/__pycache__/
+
+# Playwright CLI scratch output
+.playwright-cli/
