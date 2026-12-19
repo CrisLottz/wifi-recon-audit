@@ -164,6 +164,19 @@ def _cmd_audit(args):
         detail = f" ({r['detail']})" if r["detail"] else ""
         print(f"  {r['path']:<18} {r['outcome']}{detail}")
 
+    if args.grab:
+        open_r = next((r for r in results if r.get("stream_url")), None)
+        if not open_r:
+            print("\n--grab: no open stream to capture (nothing was reachable).")
+            return
+        out = audit_mod.proof_path(args.target)
+        try:
+            ok = audit_mod.grab_frame(open_r["stream_url"], out, timeout=args.timeout)
+        except audit_mod.GrabUnavailable as exc:
+            sys.exit(f"\n--grab: {exc}")
+        print(f"\n--grab: proof frame saved to {out}" if ok
+              else "\n--grab: stream opened but no frame could be read.")
+
 
 def _cmd_rssi(args):
     scope = net.local_subnet() or "local-wifi"
@@ -294,6 +307,9 @@ def build_parser():
                    help="comma-separated RTSP paths to try (default: a built-in set)")
     a.add_argument("--timeout", type=float, default=3.0,
                    help="per-request timeout in seconds (default: 3)")
+    a.add_argument("--grab", action="store_true",
+                   help="if a path is open, save ONE proof frame to reports/ "
+                        "(needs OpenCV; owned cameras only)")
     a.add_argument("--json", action="store_true", help="output JSON, not text")
     a.add_argument("-y", "--yes", action="store_true",
                    help="record authorization without prompting (own networks)")

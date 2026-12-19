@@ -13,6 +13,7 @@ dependencies = []
 
 [project.optional-dependencies]
 active = ["scapy>=2.5.0"]
+grab = ["opencv-python>=4.8.0"]
 
 [project.scripts]
 wifirecon = "wifirecon.cli:main"

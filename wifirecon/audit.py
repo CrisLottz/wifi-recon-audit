@@ -10,17 +10,21 @@ camera, over RTSP, whether it would hand over a stream:
 * if it answers 401, a DESCRIBE with each factory credential in turn (Basic and
   Digest are both handled), to see whether a default password still works.
 
-It reports the verdict per RTSP path. It deliberately does **not** SETUP/PLAY,
-pull frames, or save any video — it establishes *access*, not a recording, so the
-audit produces a finding without ever storing footage. Like the rest of the
-toolkit it is for networks and cameras you own or are authorized to assess; the
-CLI puts it behind the same authorization gate.
+It reports the verdict per RTSP path. The access check itself never SETUP/PLAYs
+or pulls video — it establishes *access*, not a recording. An **opt-in** proof
+grab (`grab_frame`, CLI `--grab`) can save a single still from a path that was
+found open, as undeniable evidence of the exposure; it is off by default, runs
+only on your own cameras behind the authorization gate, and writes to the
+git-ignored `reports/` directory. Like the rest of the toolkit it is for networks
+and cameras you own or are authorized to assess.
 """
 
 import base64
 import hashlib
+import os
 import re
 import socket
+import time
 
 # RTSP paths cheap cameras commonly expose; Yoosee/Gwell favours /onvif1.
 DEFAULT_PATHS = ("/", "/onvif1", "/onvif1/track1", "/live/ch0", "/11", "/12",
@@ -109,7 +113,8 @@ def audit_path(ip, port, path, *, creds=DEFAULT_CREDS, timeout=3.0):
     if resp == "":
         return {"path": path, "outcome": "no-response", "detail": ""}
     if code == 200:
-        return {"path": path, "outcome": "open-no-auth", "detail": "no credentials"}
+        return {"path": path, "outcome": "open-no-auth", "detail": "no credentials",
+                "stream_url": uri}
     if code in (401, 403):
         chal = _parse_www_auth(resp)
         if not chal:
@@ -119,8 +124,9 @@ def audit_path(ip, port, path, *, creds=DEFAULT_CREDS, timeout=3.0):
             r2 = _describe(ip, port, uri, 2, timeout, auth=auth)
             if _status(r2) == 200:
                 shown = pw if pw else "<blank>"
+                cred_uri = f"rtsp://{user}:{pw}@{ip}:{port}{path}"
                 return {"path": path, "outcome": "open-default-cred",
-                        "detail": f"{user}:{shown}"}
+                        "detail": f"{user}:{shown}", "stream_url": cred_uri}
         return {"path": path, "outcome": "auth-required",
                 "detail": f"{chal.get('scheme', '?')} (defaults rejected)"}
     if code == 404:
@@ -150,3 +156,48 @@ def audit_camera(ip, port=554, *, paths=DEFAULT_PATHS, creds=DEFAULT_CREDS,
     outcomes = {r["outcome"] for r in results}
     verdict = next((o for o in _SEVERITY if o in outcomes), "no-response")
     return results, verdict
+
+
+class GrabUnavailable(RuntimeError):
+    """Raised when a proof frame cannot be grabbed (OpenCV missing)."""
+
+
+def _import_cv2():
+    """Import OpenCV lazily (heavy, optional). Isolated so tests can patch it."""
+    import cv2
+    return cv2
+
+
+def grab_frame(rtsp_url, out_path, *, timeout=5.0):
+    """Save one still from an open RTSP stream as proof; return True on success.
+
+    Opt-in evidence for a feed the audit already found open — not used by the
+    access check. Reads a single frame via OpenCV and writes it to `out_path`;
+    never records video. Raises GrabUnavailable if OpenCV is not installed."""
+    try:
+        cv2 = _import_cv2()
+    except Exception as exc:  # ImportError, or a broken OpenCV build
+        raise GrabUnavailable("OpenCV is required to grab a proof frame "
+                              f"(pip install opencv-python). Detail: {exc}")
+
+    # FFmpeg-backed capture: force TCP and a timeout so a dead stream can't hang.
+    os.environ.setdefault("OPENCV_FFMPEG_CAPTURE_OPTIONS",
+                          f"rtsp_transport;tcp|stimeout;{int(timeout * 1_000_000)}")
+    cap = cv2.VideoCapture(rtsp_url)
+    try:
+        if not cap.isOpened():
+            return False
+        ok, frame = cap.read()
+        if not ok or frame is None:
+            return False
+        parent = os.path.dirname(out_path)
+        if parent:
+            os.makedirs(parent, exist_ok=True)
+        return bool(cv2.imwrite(out_path, frame))
+    finally:
+        cap.release()
+
+
+def proof_path(ip, directory="reports"):
+    """A git-ignored output path for a proof frame of `ip`."""
+    return os.path.join(directory, f"{ip}_proof_{int(time.time())}.jpg")
