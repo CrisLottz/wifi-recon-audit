@@ -17,6 +17,7 @@ from . import yoosee
 from . import audit as audit_mod
 from . import rssi
 from . import egress as egress_mod
+from . import watch as watch_mod
 from . import webgui
 
 
@@ -267,6 +268,24 @@ def _cmd_egress(args):
               "the classic P2P/cloud path; run with --geo to see the countries.")
 
 
+def _cmd_watch(args):
+    scope = args.subnet or net.local_subnet()
+    if not scope:
+        sys.exit("Could not determine the local subnet; pass --subnet.")
+    try:
+        consent.ensure_authorized(scope, assume_yes=args.yes)
+    except PermissionError as exc:
+        sys.exit(str(exc))
+    where = "once" if args.count == 1 else (
+        f"{args.count} rounds" if args.count else "forever")
+    print(f"Watching {scope} every {args.interval}s ({where}); Ctrl-C to stop.")
+    try:
+        watch_mod.watch(scope, interval=args.interval, count=args.count,
+                        state_path=args.state)
+    except KeyboardInterrupt:
+        print("\nstopped.")
+
+
 def _cmd_gui(args):
     webgui.serve(port=args.port, open_browser=not args.no_browser)
 
@@ -407,6 +426,20 @@ def build_parser():
     eg.add_argument("-y", "--yes", action="store_true",
                     help="record authorization without prompting (own networks)")
     eg.set_defaults(func=_cmd_egress)
+
+    w = sub.add_parser("watch",
+                       help="rescan periodically and alert on new/gone hosts, new "
+                            "ports or new cameras (owned networks only)")
+    w.add_argument("--subnet", help="CIDR to watch (default: auto-detected /24)")
+    w.add_argument("--interval", type=int, default=300,
+                   help="seconds between rounds (default: 300)")
+    w.add_argument("--count", type=int, default=0,
+                   help="number of rounds, 0 = forever (default: 0)")
+    w.add_argument("--state", default=watch_mod.DEFAULT_STATE,
+                   help="baseline state file (default: reports/watch_state.json)")
+    w.add_argument("-y", "--yes", action="store_true",
+                   help="record authorization without prompting (own networks)")
+    w.set_defaults(func=_cmd_watch)
 
     g = sub.add_parser("gui",
                        help="launch the local cyberpunk web dashboard (localhost)")

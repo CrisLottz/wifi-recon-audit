@@ -1,9 +1,11 @@
 import json
+import os
+import tempfile
 import unittest
 from unittest import mock
 
 from wifirecon import oui, report, net, fingerprint, cameras, yoosee, audit, rssi
-from wifirecon import webgui, egress
+from wifirecon import webgui, egress, watch
 from wifirecon.discovery import Host, _normalize_mac, arp_table
 
 
@@ -628,6 +630,66 @@ class TestEgress(unittest.TestCase):
             r = webgui.run_action("egress", {"target": "192.168.0.20"})
         self.assertFalse(r["ok"])
         self.assertIn("no npcap", r["lines"][0])
+
+
+class TestWatch(unittest.TestCase):
+    def test_state_of_marks_cameras(self):
+        hosts = [Host(ip="192.168.0.20", mac="fc:23:cd:aa:bb:cc",
+                      open_ports=[554], labels=["camera (likely)"]),
+                 Host(ip="192.168.0.5", mac="aa:bb:cc:dd:ee:ff",
+                      open_ports=[80], labels=[])]
+        state = watch.state_of(hosts)
+        self.assertTrue(state["192.168.0.20"]["camera"])
+        self.assertFalse(state["192.168.0.5"]["camera"])
+
+    def test_diff_new_and_gone(self):
+        old = {"192.168.0.5": {"mac": "x", "ports": [80], "labels": [],
+                               "camera": False}}
+        new = {"192.168.0.6": {"mac": "y", "ports": [554], "labels": [],
+                               "camera": False}}
+        d = watch.diff(old, new)
+        self.assertEqual(d["new_hosts"], ["192.168.0.6"])
+        self.assertEqual(d["gone_hosts"], ["192.168.0.5"])
+
+    def test_diff_new_port_and_camera(self):
+        old = {"192.168.0.20": {"mac": "x", "ports": [80], "labels": [],
+                                "camera": False}}
+        new = {"192.168.0.20": {"mac": "x", "ports": [80, 554],
+                                "labels": ["camera (likely)"], "camera": True}}
+        d = watch.diff(old, new)
+        self.assertEqual(d["changed"][0]["new_ports"], [554])
+        self.assertEqual(d["new_cameras"], ["192.168.0.20"])
+
+    def test_diff_no_change(self):
+        same = {"192.168.0.5": {"mac": "x", "ports": [80], "labels": [],
+                                "camera": False}}
+        self.assertFalse(watch.has_changes(watch.diff(same, dict(same))))
+
+    def test_run_once_first_then_change(self):
+        hosts_a = [Host(ip="192.168.0.5", mac="x", open_ports=[80], labels=[])]
+        hosts_b = hosts_a + [Host(ip="192.168.0.20", mac="y", open_ports=[554],
+                                  labels=["camera (likely)"])]
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, "state.json")
+            _d1, _, first1 = watch.run_once("192.168.0.0/24", path,
+                                            scan=lambda s: hosts_a)
+            self.assertTrue(first1)  # first round just establishes the baseline
+            d2, st2, first2 = watch.run_once("192.168.0.0/24", path,
+                                             scan=lambda s: hosts_b)
+            self.assertFalse(first2)
+            self.assertEqual(d2["new_cameras"], ["192.168.0.20"])
+            self.assertTrue(os.path.exists(path))
+
+    def test_watch_loop_count(self):
+        emitted = []
+        hosts = [Host(ip="192.168.0.5", mac="x", open_ports=[80], labels=[])]
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, "state.json")
+            watch.watch("192.168.0.0/24", interval=0, count=2, state_path=path,
+                        scan=lambda s: hosts, emit=emitted.append,
+                        sleep=lambda s: None)
+        self.assertEqual(len(emitted), 2)
+        self.assertIn("baseline set", emitted[0])
 
 
 if __name__ == "__main__":
