@@ -26,6 +26,7 @@ from . import cameras
 from . import yoosee
 from . import audit as audit_mod
 from . import rssi
+from . import egress as egress_mod
 
 _HTML_PATH = os.path.join(os.path.dirname(__file__), "gui.html")
 
@@ -119,6 +120,32 @@ def run_action(action, params=None):
                          f"smoothed {state['ema']:.1f} dBm"]
             return {"ok": True, "action": action, "note": f"RSSI {mac}",
                     "lines": lines}
+
+        if action == "egress":
+            target = (params.get("target") or "").strip()
+            if not target:
+                return _err(action, "Set the camera IP first.")
+            scope = yoosee.scope_for(target)
+            consent.ensure_authorized(scope, assume_yes=True)
+            seconds = int(float(params.get("seconds", 20)))
+            try:
+                rows = egress_mod.observe(target, seconds=seconds)
+            except egress_mod.EgressUnavailable as exc:
+                return _err(action, str(exc))
+            if not rows:
+                return {"ok": True, "action": action,
+                        "note": f"no traffic involving {target} seen",
+                        "lines": ["No traffic seen - the PC may not be in the "
+                                  "camera's path (make it a hotspot the camera "
+                                  "joins, a mirror port, or run on the router)."]}
+            pub = sum(1 for r in rows if r["public"])
+            columns = ["Scope", "Remote", "Port", "Proto", "Encryption", "Pkts"]
+            out_rows = [["PUBLIC" if r["public"] else "lan", r["remote"],
+                         str(r["port"]), r["proto"], r["class"], str(r["pkts"])]
+                        for r in rows]
+            return {"ok": True, "action": action,
+                    "note": f"{len(rows)} flow(s), {pub} leaving the LAN",
+                    "columns": columns, "rows": out_rows}
 
         if action == "view":
             target = (params.get("target") or "").strip()
