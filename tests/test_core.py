@@ -2,7 +2,7 @@ import json
 import unittest
 from unittest import mock
 
-from wifirecon import oui, report, net, fingerprint, cameras, yoosee
+from wifirecon import oui, report, net, fingerprint, cameras, yoosee, audit
 from wifirecon.discovery import Host, _normalize_mac, arp_table
 
 
@@ -236,6 +236,75 @@ class TestYoosee(unittest.TestCase):
         self.assertEqual(out["192.168.0.20"]["device_id"], "deadbeef")
         self.assertEqual(sorted(out["192.168.0.20"]["via"]),
                          ["10167-beacon", "8899-probe"])
+
+
+class TestAudit(unittest.TestCase):
+    OK = "RTSP/1.0 200 OK\r\nCSeq: 1\r\nContent-Type: application/sdp\r\n\r\nv=0\r\n"
+    DIGEST_401 = ('RTSP/1.0 401 Unauthorized\r\nCSeq: 1\r\n'
+                  'WWW-Authenticate: Digest realm="IPCamera", nonce="abc123"\r\n\r\n')
+    BASIC_401 = ('RTSP/1.0 401 Unauthorized\r\nCSeq: 1\r\n'
+                 'WWW-Authenticate: Basic realm="IPCamera"\r\n\r\n')
+
+    def test_status_parse(self):
+        self.assertEqual(audit._status(self.OK), 200)
+        self.assertEqual(audit._status(self.DIGEST_401), 401)
+        self.assertEqual(audit._status("garbage"), 0)
+
+    def test_parse_www_auth_digest(self):
+        chal = audit._parse_www_auth(self.DIGEST_401)
+        self.assertEqual(chal["scheme"], "digest")
+        self.assertEqual(chal["realm"], "IPCamera")
+        self.assertEqual(chal["nonce"], "abc123")
+
+    def test_basic_header_roundtrip(self):
+        import base64
+        h = audit._basic_header("admin", "123456")
+        self.assertTrue(h.startswith("Basic "))
+        self.assertEqual(base64.b64decode(h.split()[1]).decode(), "admin:123456")
+
+    def test_digest_header_has_response(self):
+        chal = audit._parse_www_auth(self.DIGEST_401)
+        h = audit._digest_header("admin", "x", "DESCRIBE",
+                                 "rtsp://1.2.3.4:554/", chal)
+        self.assertIn('username="admin"', h)
+        self.assertRegex(h, r'response="[0-9a-f]{32}"')
+
+    def test_open_no_auth(self):
+        with mock.patch.object(audit, "_rtsp_exchange", return_value=self.OK):
+            r = audit.audit_path("1.2.3.4", 554, "/onvif1")
+        self.assertEqual(r["outcome"], "open-no-auth")
+
+    def test_open_default_cred(self):
+        def fake(ip, port, request, timeout=3.0):
+            return self.OK if "Authorization:" in request else self.DIGEST_401
+        with mock.patch.object(audit, "_rtsp_exchange", side_effect=fake):
+            r = audit.audit_path("1.2.3.4", 554, "/onvif1")
+        self.assertEqual(r["outcome"], "open-default-cred")
+        self.assertTrue(r["detail"].startswith("admin:"))
+
+    def test_auth_required_defaults_rejected(self):
+        with mock.patch.object(audit, "_rtsp_exchange", return_value=self.BASIC_401):
+            r = audit.audit_path("1.2.3.4", 554, "/onvif1")
+        self.assertEqual(r["outcome"], "auth-required")
+
+    def test_no_response(self):
+        with mock.patch.object(audit, "_rtsp_exchange", return_value=""):
+            r = audit.audit_path("1.2.3.4", 554, "/onvif1")
+        self.assertEqual(r["outcome"], "no-response")
+
+    def test_method_rejected_405(self):
+        resp = "RTSP/1.0 405 Method Not Allowed\r\nCSeq: 1\r\nAllow: DESCRIBE\r\n\r\n"
+        with mock.patch.object(audit, "_rtsp_exchange", return_value=resp):
+            r = audit.audit_path("1.2.3.4", 554, "/onvif1")
+        self.assertEqual(r["outcome"], "method-rejected")
+
+    def test_verdict_picks_worst(self):
+        def fake(ip, port, request, timeout=3.0):
+            # /onvif1 open with no auth; everything else demands auth
+            return self.OK if "/onvif1 " in request else self.BASIC_401
+        with mock.patch.object(audit, "_rtsp_exchange", side_effect=fake):
+            results, verdict = audit.audit_camera("1.2.3.4", paths=["/", "/onvif1"])
+        self.assertEqual(verdict, "open-no-auth")
 
 
 if __name__ == "__main__":
