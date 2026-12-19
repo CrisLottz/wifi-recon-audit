@@ -8,6 +8,11 @@ them, flag the security cameras, and check those cameras for the weak defaults
 It is built as a **template**: nothing is hard-coded to one network, so you can
 clone it, point it at your own LAN, and get an instant inventory and report.
 
+![The wifirecon GUI — cyberpunk recon deck with a live console and network map](docs/gui.png)
+
+> The local GUI (`wifirecon gui`) — live console and network map. Shown with
+> fictitious demo data.
+
 ---
 
 ## ⚠️ Authorization and scope
