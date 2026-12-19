@@ -8,10 +8,20 @@ them, flag the security cameras, and check those cameras for the weak defaults
 It is built as a **template**: nothing is hard-coded to one network, so you can
 clone it, point it at your own LAN, and get an instant inventory and report.
 
-![The wifirecon GUI — cyberpunk recon deck with a live console and network map](docs/gui.png)
+![wifi-recon-audit — the GUI scanning a network, identifying each device, and drawing the map](docs/demo.gif)
 
-> The local GUI (`wifirecon gui`) — live console and network map. Shown with
-> fictitious demo data.
+> The local GUI (`wifirecon gui`) in action: scan the network, identify every
+> device — down to `iPhone 14 Pro` or `Apple TV 4K` when it announces itself over
+> mDNS — and draw the map. All on fictitious demo data.
+>
+> **Full narrated walkthrough (~70 s):** ▶ [English](docs/demo_en.mp4) · ▶ [Español](docs/demo_es.mp4) — subtitles in the matching `.srt` next to each.
+
+<details>
+<summary>Full recon deck (still screenshot)</summary>
+
+![The wifirecon recon deck — cyberpunk console and network map](docs/gui.png)
+
+</details>
 
 ---
 

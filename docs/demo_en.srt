@@ -1,0 +1,94 @@
+1
+00:00:00,400 --> 00:00:02,021
+This is wifi-recon-audit,
+
+2
+00:00:02,021 --> 00:00:06,754
+a small toolkit that audits your own Wi-Fi
+network and the cameras on it,
+
+3
+00:00:06,754 --> 00:00:08,764
+entirely from your own machine.
+
+4
+00:00:08,764 --> 00:00:10,320
+Let's take a quick tour.
+
+5
+00:00:10,823 --> 00:00:13,061
+Everything runs on localhost only.
+
+6
+00:00:13,061 --> 00:00:18,460
+First we authorize, because this has to be a
+network you own, by pressing Jack In.
+
+7
+00:00:18,970 --> 00:00:22,236
+A network scan finds every device that
+answers.
+
+8
+00:00:22,236 --> 00:00:27,030
+On its own it only sees the address and the
+maker of each Wi-Fi chip,
+
+9
+00:00:27,030 --> 00:00:31,130
+and a modern phone hides even that behind a
+randomized MAC.
+
+10
+00:00:31,641 --> 00:00:33,399
+Hunt Cameras goes further:
+
+11
+00:00:33,399 --> 00:00:38,132
+it fingerprints each device and sweeps for
+Yoosee-style cloud cameras.
+
+12
+00:00:38,132 --> 00:00:42,053
+Now the scan names them — the iPhone 14 Pro,
+the Apple TV,
+
+13
+00:00:42,053 --> 00:00:44,825
+the Mac — and it flags the hidden camera.
+
+14
+00:00:45,327 --> 00:00:47,247
+The Network Map lays it all out:
+
+15
+00:00:47,247 --> 00:00:52,227
+the gateway in the center, every device
+around it labeled with what it actually is,
+
+16
+00:00:52,227 --> 00:00:53,967
+and the camera marked in red.
+
+17
+00:00:54,467 --> 00:00:58,610
+Below it, a real terminal shows the exact
+command behind every button,
+
+18
+00:00:58,610 --> 00:01:01,806
+and lets you run your own, still only on
+your machine.
+
+19
+00:01:02,319 --> 00:01:03,755
+That's wifi-recon-audit:
+
+20
+00:01:03,755 --> 00:01:08,899
+see every device on your network, spot the
+cameras, and know exactly what each one is,
+
+21
+00:01:08,899 --> 00:01:11,172
+without anything leaving your machine.

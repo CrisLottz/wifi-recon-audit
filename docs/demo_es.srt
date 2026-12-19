@@ -1,0 +1,95 @@
+1
+00:00:00,400 --> 00:00:01,831
+Esto es wifi-recon-audit,
+
+2
+00:00:01,831 --> 00:00:06,639
+una herramienta pequeña que audita tu propia
+red wifi y las cámaras que hay en ella,
+
+3
+00:00:06,639 --> 00:00:08,299
+todo desde tu propia máquina.
+
+4
+00:00:08,299 --> 00:00:09,616
+Hagamos un tour rápido.
+
+5
+00:00:10,120 --> 00:00:11,762
+Todo corre solo en localhost.
+
+6
+00:00:11,762 --> 00:00:16,179
+Primero autorizamos, porque esto tiene que
+ser una red tuya, pulsando Jack In.
+
+7
+00:00:16,680 --> 00:00:20,226
+Un escaneo de red encuentra cada dispositivo
+que responde.
+
+8
+00:00:20,226 --> 00:00:24,689
+Por sí solo únicamente ve la dirección y el
+fabricante de cada chip wifi,
+
+9
+00:00:24,689 --> 00:00:28,541
+y un teléfono moderno esconde hasta eso tras
+una MAC aleatoria.
+
+10
+00:00:29,043 --> 00:00:30,515
+Hunt Cameras va más allá:
+
+11
+00:00:30,515 --> 00:00:35,520
+hace fingerprinting de cada dispositivo y
+barre buscando cámaras de nube tipo Yoosee.
+
+12
+00:00:35,520 --> 00:00:39,052
+Ahora el escaneo los nombra — el iPhone 14
+Pro, el Apple TV,
+
+13
+00:00:39,052 --> 00:00:41,054
+la Mac — y marca la cámara oculta.
+
+14
+00:00:41,567 --> 00:00:43,355
+El Mapa de Red lo dibuja todo:
+
+15
+00:00:43,355 --> 00:00:48,539
+el gateway en el centro, cada dispositivo
+alrededor etiquetado con lo que realmente
+es,
+
+16
+00:00:48,539 --> 00:00:50,207
+y la cámara marcada en rojo.
+
+17
+00:00:50,710 --> 00:00:55,151
+Debajo, una terminal de verdad muestra el
+comando exacto detrás de cada botón,
+
+18
+00:00:55,151 --> 00:00:58,283
+y te deja correr los tuyos, siempre solo en
+tu máquina.
+
+19
+00:00:58,791 --> 00:01:00,216
+Eso es wifi-recon-audit:
+
+20
+00:01:00,216 --> 00:01:05,323
+ve cada dispositivo de tu red, detecta las
+cámaras y sabe exactamente qué es cada uno,
+
+21
+00:01:05,323 --> 00:01:07,282
+sin que nada salga de tu máquina.
