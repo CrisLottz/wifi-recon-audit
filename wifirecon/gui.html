@@ -89,6 +89,20 @@
   th{color:var(--amber);letter-spacing:1px;text-transform:uppercase;font-size:11px}
   tr:hover td{background:rgba(25,227,255,.06)}
   td.cam{color:var(--red);text-shadow:0 0 6px rgba(255,77,109,.5)}
+  .termwrap{border:1px solid var(--cyan-dim);margin-top:14px;background:#000}
+  .termhead{display:flex;justify-content:space-between;align-items:center;padding:6px 10px;
+    background:#060b16;border-bottom:1px solid var(--cyan-dim);font-size:10px;
+    letter-spacing:2px;color:var(--cyan-dim);text-transform:uppercase}
+  .termout{font-family:"Cascadia Mono","Consolas",monospace;font-size:12.5px;line-height:1.45;
+    color:#c9d6c2;background:#000;padding:10px 12px;height:240px;overflow:auto;white-space:pre-wrap;word-break:break-word}
+  .termout .tcmd{color:var(--cyan)}
+  .termout .tdim{color:#5f6f7a}
+  .termout .terr{color:var(--red)}
+  .termout .tgui{color:var(--amber)}
+  .terminput{display:flex;align-items:center;gap:8px;border-top:1px solid #16314a;background:#000;padding:4px 10px}
+  .terminput .tprompt{color:var(--green);font-family:"Cascadia Mono","Consolas",monospace}
+  .terminput input{flex:1;background:#000;border:none;color:#d6e9df;outline:none;
+    font-family:"Cascadia Mono","Consolas",monospace;font-size:13px;padding:6px 0}
   .mappanel{border:1px solid var(--cyan-dim);margin-top:14px;background:#02060d;padding:6px}
   .mappanel svg{display:block;width:100%;height:auto}
   .mapnode{cursor:default}
@@ -127,8 +141,7 @@
   <div class="grid" id="actions">
     <button class="act" data-act="discover">SCAN NET<span class="k">arp sweep · hosts</span></button>
     <button class="act" data-act="fingerprint">FINGERPRINT<span class="k">ssdp · mdns</span></button>
-    <button class="act" data-act="cameras">HUNT CAMERAS<span class="k">ports · onvif · rtsp</span></button>
-    <button class="act" data-act="yoosee">YOOSEE SWEEP<span class="k">udp 8899 · :10167</span></button>
+    <button class="act" data-act="cameras">HUNT CAMERAS<span class="k">ports · onvif · rtsp · yoosee</span></button>
     <button class="act" data-act="audit">RTSP AUDIT<span class="k">needs target ip</span></button>
     <button class="act" data-act="rssi">RSSI TRACK<span class="k">needs target mac</span></button>
     <button class="act" data-act="egress">EGRESS<span class="k">cloud phone-home</span></button>
@@ -137,6 +150,20 @@
   </div>
 
   <div class="console" id="out"></div>
+
+  <div class="termwrap" id="termwrap">
+    <div class="termhead">
+      <span>&gt;_ TERMINAL &mdash; runs on this machine (127.0.0.1)</span>
+      <span><button class="mute" id="termstop">STOP</button>
+            <button class="mute" id="termclear">CLEAR</button></span>
+    </div>
+    <div class="termout" id="termout"></div>
+    <div class="terminput">
+      <span class="tprompt">$</span>
+      <input id="termcmd" autocomplete="off" autocapitalize="off" spellcheck="false"
+             placeholder="type a command and press Enter — e.g. python -m wifirecon assess -y">
+    </div>
+  </div>
 
   <div class="mappanel" id="mappanel" style="display:none"></div>
 
@@ -226,10 +253,59 @@ function render(data){
   if(data.note) push("// "+data.note,"dim");
   setStatus("DONE",true);
 }
-function b64url(obj){
-  return btoa(unescape(encodeURIComponent(JSON.stringify(obj))))
+function b64url(obj){ return b64urlStr(JSON.stringify(obj)); }
+function b64urlStr(s){
+  return btoa(unescape(encodeURIComponent(s)))
     .replace(/\+/g,"-").replace(/\//g,"_").replace(/=+$/,"");
 }
+function cliFor(act,p){
+  const base="python -m wifirecon ";
+  const sub=p.subnet?(" --subnet "+p.subnet):"";
+  switch(act){
+    case "discover": return base+"discover"+sub;
+    case "fingerprint": return base+"fingerprint"+sub;
+    case "cameras": return base+"cameras"+sub+"   # includes the yoosee sweep";
+    case "map": return base+"cameras"+sub+"   # (network map view)";
+    case "audit": return base+"audit --target "+(p.target||"<ip>");
+    case "egress": return base+"egress --target "+(p.target||"<ip>");
+    case "rssi": return base+"rssi --target-mac "+(p.target_mac||"<mac>");
+    default: return base+act;
+  }
+}
+/* ---- embedded terminal ---- */
+const termOut=document.getElementById("termout");
+let termES=null; const termHist=[]; let histIdx=0;
+function termLine(text,cls){ const d=document.createElement("div");
+  if(cls) d.className=cls; d.textContent=text; termOut.appendChild(d);
+  termOut.scrollTop=termOut.scrollHeight; }
+function termRun(cmd){
+  if(!cmd.trim()) return;
+  termLine("$ "+cmd,"tcmd");
+  if(termES){ termES.close(); termES=null; }
+  const es=new EventSource("/term?cmd="+b64urlStr(cmd)+"&t="+encodeURIComponent(TOKEN));
+  termES=es;
+  es.addEventListener("out",ev=>termLine(ev.data));
+  es.addEventListener("end",ev=>{ termLine("[exit "+ev.data+"]","tdim");
+    es.close(); if(termES===es) termES=null; });
+  es.onerror=()=>{ if(termES===es){ es.close(); termES=null; } };
+}
+(function wireTerminal(){
+  const input=document.getElementById("termcmd");
+  input.addEventListener("keydown",e=>{
+    if(e.key==="Enter"){ const v=input.value; if(v.trim()){ termHist.push(v); }
+      histIdx=termHist.length; input.value=""; termRun(v); }
+    else if(e.key==="ArrowUp"){ if(termHist.length){ histIdx=Math.max(0,histIdx-1);
+      input.value=termHist[histIdx]||""; e.preventDefault(); } }
+    else if(e.key==="ArrowDown"){ if(termHist.length){ histIdx=Math.min(termHist.length,histIdx+1);
+      input.value=termHist[histIdx]||""; e.preventDefault(); } }
+  });
+  document.getElementById("termstop").addEventListener("click",()=>{ sClick();
+    fetch("/term-kill?t="+encodeURIComponent(TOKEN)).catch(()=>{});
+    if(termES){ termES.close(); termES=null; termLine("[stopped]","terr"); } });
+  document.getElementById("termclear").addEventListener("click",()=>{ sClick();
+    termOut.innerHTML=""; });
+  termLine("wifirecon terminal — commands run here on 127.0.0.1. Try: python -m wifirecon --help","tdim");
+})();
 const NODE_COLOR={gateway:"#ffcf4d",camera:"#ff4d6d",host:"#19e3ff"};
 function esc(s){ return String(s).replace(/[&<>]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;"}[c])); }
 function drawMap(data){
@@ -273,7 +349,9 @@ async function run(act){
   document.getElementById("mappanel").style.display="none";
   await typeLine(`> INIT ${ACTIONS[act]||act} ...`,"dim");
   setStatus("RUNNING "+act.toUpperCase(),true);
-  const url="/stream?action="+encodeURIComponent(act)+"&params="+b64url(params(act))
+  const p=params(act);
+  termLine("$ "+cliFor(act,p),"tcmd");   // mirror what the button does into the terminal
+  const url="/stream?action="+encodeURIComponent(act)+"&params="+b64url(p)
     +"&t="+encodeURIComponent(TOKEN);
   let step=null;
   const finish=()=>{ busy=false; setButtons(false); };
@@ -282,12 +360,15 @@ async function run(act){
     es.addEventListener("step",ev=>{
       if(step) step.classList.remove("cursor");
       step=push("  > "+ev.data,"dim"); step.classList.add("cursor");
+      termLine("  "+ev.data,"tdim");
     });
     es.addEventListener("result",ev=>{
       if(step) step.classList.remove("cursor");
       es.close();
-      try{ render(JSON.parse(ev.data)); }
+      let data=null;
+      try{ data=JSON.parse(ev.data); render(data); }
       catch(e){ sErr(); push("! bad result: "+e,"err"); }
+      if(data) termLine("[done] "+(data.note||(data.ok?"ok":"error")), data.ok?"tdim":"terr");
       finish();
     });
     es.onerror=()=>{ es.close();
@@ -308,6 +389,8 @@ async function viewCam(){
   try{
     const p={ target:document.getElementById("target").value.trim(),
               password:document.getElementById("campass").value };
+    termLine("$ python -m wifirecon audit --target "+(p.target||"<ip>")
+             +" --user admin --pass ***","tcmd");
     const res=await fetch("/run",{method:"POST",headers:{"Content-Type":"application/json","X-Token":TOKEN},
       body:JSON.stringify({action:"view",params:p})});
     const data=await res.json(); breach.remove();

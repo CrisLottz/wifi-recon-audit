@@ -69,10 +69,16 @@ python -m wifirecon gui
 ```
 
 It serves a single page on `127.0.0.1` only (no external access), opens your
-browser, and runs discover / fingerprint / cameras / yoosee / audit / rssi /
-egress from tiles, streaming each step live into the console as it runs (SSE).
-A **NET MAP** tile draws the scan as a radial node graph — the gateway at the
-center, hosts around it, cameras highlighted in red. The API is locked to localhost with a Host-header check and a per-launch
+browser, and runs discover / fingerprint / cameras / audit / rssi / egress from
+tiles, streaming each step live into the console as it runs (SSE). **HUNT
+CAMERAS** also folds in the Yoosee/Gwell UDP sweep, so one button finds every
+camera. A **NET MAP** tile draws the scan as a radial node graph — the gateway at
+the center, hosts around it, cameras highlighted in red.
+
+Below the output stream is a **real terminal** (black, at the bottom): it mirrors
+the equivalent `python -m wifirecon …` command and live output of whatever button
+you press, and you can type your own commands into it and watch them run. It
+executes on the machine, over the same localhost-only, token-gated endpoint. The API is locked to localhost with a Host-header check and a per-launch
 token, and each action still goes through the authorization gate — press
 **JACK IN** to confirm the network is yours before anything runs.
 

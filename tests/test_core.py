@@ -577,6 +577,59 @@ class TestWebGui(unittest.TestCase):
         self.assertEqual(roles["192.168.0.20"], "camera")
         self.assertEqual(roles["192.168.0.5"], "host")
 
+    def test_merge_yoosee_adds_and_labels(self):
+        existing = Host(ip="192.168.0.20", mac="x", labels=[])
+        hosts = [existing]
+        found = {"192.168.0.20": {"via": ["beacon"], "device_id": "a"},
+                 "192.168.0.99": {"via": ["probe"], "device_id": "b"},
+                 "10.0.0.5": {"via": ["probe"], "device_id": "c"}}
+        webgui._merge_yoosee(hosts, found, "192.168.0.0/24")
+        ips = {h.ip for h in hosts}
+        self.assertIn("192.168.0.99", ips)      # new in-scope host added
+        self.assertNotIn("10.0.0.5", ips)       # out of scope skipped
+        self.assertIn("IP camera (Yoosee/Gwell family)", existing.labels)
+
+    def test_cameras_folds_in_yoosee(self):
+        host = Host(ip="192.168.0.5", mac="x", labels=[])
+        with mock.patch.object(webgui.net, "local_subnet",
+                               return_value="192.168.0.0/24"), \
+             self._consent(), \
+             mock.patch.object(webgui, "discover", return_value=([host], "arp")), \
+             mock.patch.object(webgui.fingerprint, "enrich",
+                               return_value=([host], "fp")), \
+             mock.patch.object(webgui.cameras, "hunt",
+                               return_value=([host], "cam")), \
+             mock.patch.object(webgui.net, "primary_ipv4",
+                               return_value="192.168.0.5"), \
+             mock.patch.object(webgui.yoosee, "discover",
+                               return_value={"192.168.0.20": {"via": ["beacon"],
+                                                              "device_id": "a"}}), \
+             mock.patch.object(webgui.report, "resolve_hostnames",
+                               side_effect=lambda h: h):
+            r = webgui.run_action("cameras")
+        self.assertTrue(r["ok"])
+        self.assertIn("192.168.0.20", [row[0] for row in r["rows"]])
+
+    def test_terminal_echo(self):
+        webgui._TERM_STATE["cwd"] = os.getcwd()
+        out = []
+        webgui._run_terminal("echo wifirecon_term_test",
+                             lambda ev, d: out.append((ev, d)) or True)
+        joined = " ".join(d for ev, d in out if ev == "out")
+        self.assertIn("wifirecon_term_test", joined)
+        self.assertEqual(out[-1], ("end", "0"))
+
+    def test_terminal_cd_persists(self):
+        saved = webgui._TERM_STATE.get("cwd")
+        try:
+            with tempfile.TemporaryDirectory() as tmp:
+                webgui._TERM_STATE["cwd"] = os.getcwd()
+                webgui._run_terminal("cd " + tmp, lambda ev, d: True)
+                self.assertEqual(os.path.realpath(webgui._TERM_STATE["cwd"]),
+                                 os.path.realpath(tmp))
+        finally:
+            webgui._TERM_STATE["cwd"] = saved or os.getcwd()
+
     def test_run_action_progress_steps(self):
         host = Host(ip="192.168.0.5", mac="x")
         steps = []

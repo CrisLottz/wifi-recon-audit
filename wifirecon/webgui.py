@@ -16,6 +16,7 @@ import http.server
 import json
 import os
 import secrets
+import subprocess
 import threading
 import urllib.parse
 import webbrowser
@@ -34,6 +35,84 @@ _HTML_PATH = os.path.join(os.path.dirname(__file__), "gui.html")
 # Working stream URLs found by a 'view' action, keyed by a random id so the camera
 # password never travels back to the browser. Session-local; cleared on exit.
 _VIEW_STREAMS = {}
+
+# State for the embedded terminal: a tracked working directory (so `cd` persists)
+# and the currently running process (so STOP can kill it). Session-local.
+_TERM_STATE = {"cwd": None, "proc": None}
+
+
+def _merge_yoosee(hosts, found, scope):
+    """Fold Yoosee/Gwell UDP-discovery results into the host list in place.
+
+    Hosts already present get the camera labels; in-scope IPs not seen by ARP are
+    added. Returns the host list."""
+    import ipaddress
+    from .discovery import Host
+    net_ = ipaddress.ip_network(scope, strict=False) if scope else None
+    by_ip = {h.ip: h for h in hosts}
+    for ip in found:
+        if net_ is not None:
+            try:
+                if ipaddress.ip_address(ip) not in net_:
+                    continue
+            except ValueError:
+                continue
+        h = by_ip.get(ip)
+        if h is None:
+            h = Host(ip=ip, mac="", source="yoosee")
+            hosts.append(h)
+            by_ip[ip] = h
+        for label in ("IP camera (Yoosee/Gwell family)", "camera (likely)"):
+            if label not in h.labels:
+                h.labels.append(label)
+    return hosts
+
+
+def _run_terminal(cmd, emit):
+    """Run one command line for the embedded terminal, streaming via emit.
+
+    emit(event, data) returns False if the client disconnected -> stop early.
+    `cd` is handled in-process so the working directory persists between commands;
+    everything else runs through the shell in the tracked cwd. Localhost/token
+    gating happens at the HTTP layer, not here."""
+    cmd = (cmd or "").strip()
+    if not cmd:
+        emit("end", "0")
+        return
+    if cmd == "cd" or cmd.startswith("cd "):
+        target = cmd[3:].strip() or os.path.expanduser("~")
+        base = _TERM_STATE.get("cwd") or os.getcwd()
+        newcwd = os.path.abspath(os.path.join(base, os.path.expanduser(target)))
+        if os.path.isdir(newcwd):
+            _TERM_STATE["cwd"] = newcwd
+            emit("out", f"cwd: {newcwd}")
+        else:
+            emit("out", f"cd: not a directory: {target}")
+        emit("end", "0")
+        return
+    try:
+        proc = subprocess.Popen(
+            cmd, shell=True, cwd=_TERM_STATE.get("cwd"),
+            stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+            text=True, bufsize=1)
+    except Exception as exc:
+        emit("out", f"error: {exc}")
+        emit("end", "1")
+        return
+    _TERM_STATE["proc"] = proc
+    try:
+        for line in proc.stdout:
+            if emit("out", line.rstrip("\r\n")) is False:
+                proc.terminate()
+                break
+    finally:
+        try:
+            proc.stdout.close()
+        except Exception:
+            pass
+        rc = proc.wait()
+        _TERM_STATE["proc"] = None
+        emit("end", str(rc))
 
 
 def _hosts_payload(hosts):
@@ -79,6 +158,19 @@ def run_action(action, params=None, progress=None):
                 _p("camera hunt (ports/ONVIF/RTSP)...")
                 hosts, cam_note = cameras.hunt(hosts, scope=scope)
                 method = f"{method}; {cam_note}"
+                # fold in the Yoosee/Gwell UDP sweep so Hunt Cameras finds those
+                # cloud cams too; best-effort, never fails the hunt.
+                _p("yoosee/gwell sweep (udp 8899 + :10167)...")
+                try:
+                    iface_ip = net.primary_ipv4()
+                    if iface_ip:
+                        secs = float(params.get("yoosee_seconds", 4))
+                        found = yoosee.discover(iface_ip, seconds=secs)
+                        _merge_yoosee(hosts, found, scope)
+                        if found:
+                            method = f"{method}; yoosee: {len(found)} device(s)"
+                except Exception:
+                    pass
             _p("resolving hostnames...")
             report.resolve_hostnames(hosts)
             columns, rows = _hosts_payload(hosts)
@@ -257,15 +349,49 @@ class _Handler(http.server.BaseHTTPRequestHandler):
             self._serve_snapshot()
         elif path == "/stream":
             self._serve_stream()
+        elif path == "/term":
+            self._serve_term()
+        elif path == "/term-kill":
+            self._serve_term_kill()
         else:
             self.send_error(404)
+
+    def _serve_term(self):
+        qs = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
+        if qs.get("t", [""])[0] != self.token:
+            self.send_error(403)
+            return
+        cmd = ""
+        raw = qs.get("cmd", [""])[0]
+        if raw:
+            try:
+                cmd = base64.urlsafe_b64decode(raw + "===").decode("utf-8")
+            except (ValueError, TypeError):
+                cmd = ""
+        self.send_response(200)
+        self.send_header("Content-Type", "text/event-stream")
+        self.send_header("Cache-Control", "no-cache")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.end_headers()
+        _run_terminal(cmd, self._sse)
+
+    def _serve_term_kill(self):
+        qs = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
+        if qs.get("t", [""])[0] != self.token:
+            self.send_error(403)
+            return
+        proc = _TERM_STATE.get("proc")
+        if proc is not None and proc.poll() is None:
+            proc.terminate()
+        self._send(200, b'{"ok": true}', "application/json")
 
     def _sse(self, event, data):
         try:
             self.wfile.write(f"event: {event}\ndata: {data}\n\n".encode("utf-8"))
             self.wfile.flush()
+            return True
         except OSError:
-            pass
+            return False
 
     def _serve_stream(self):
         qs = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
@@ -337,6 +463,8 @@ class _Handler(http.server.BaseHTTPRequestHandler):
 def serve(host="127.0.0.1", port=0, open_browser=True):
     """Start the localhost GUI server and (optionally) open the browser."""
     token = secrets.token_urlsafe(16)
+    if _TERM_STATE.get("cwd") is None:
+        _TERM_STATE["cwd"] = os.getcwd()
     handler = type("_BoundHandler", (_Handler,), {"token": token})
     httpd = http.server.ThreadingHTTPServer((host, port), handler)
     actual = httpd.server_address[1]
