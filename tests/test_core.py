@@ -3,6 +3,7 @@ import unittest
 from unittest import mock
 
 from wifirecon import oui, report, net, fingerprint, cameras, yoosee, audit, rssi
+from wifirecon import webgui
 from wifirecon.discovery import Host, _normalize_mac, arp_table
 
 
@@ -406,6 +407,77 @@ class TestRssi(unittest.TestCase):
         self.assertTrue(rssi.frame_matches(pkt, "fc:23:cd:6b:8a:fb"))
         self.assertFalse(rssi.frame_matches(_FakePkt(addr1="aa:bb:cc:dd:ee:ff"),
                                             "fc:23:cd:6b:8a:fb"))
+
+
+class TestWebGui(unittest.TestCase):
+    def _consent(self):
+        return mock.patch.object(webgui.consent, "ensure_authorized",
+                                 return_value={})
+
+    def test_discover_builds_table(self):
+        host = Host(ip="192.168.0.20", mac="fc:23:cd:6b:8a:fb", vendor="Bilian")
+        with mock.patch.object(webgui.net, "local_subnet",
+                               return_value="192.168.0.0/24"), \
+             self._consent(), \
+             mock.patch.object(webgui, "discover", return_value=([host], "arp")), \
+             mock.patch.object(webgui.report, "resolve_hostnames",
+                               side_effect=lambda h: h):
+            r = webgui.run_action("discover")
+        self.assertTrue(r["ok"])
+        self.assertEqual(r["columns"][0], "IP")
+        self.assertEqual(r["rows"][0][0], "192.168.0.20")
+
+    def test_cameras_runs_hunt(self):
+        host = Host(ip="192.168.0.20", mac="x")
+        with mock.patch.object(webgui.net, "local_subnet",
+                               return_value="192.168.0.0/24"), \
+             self._consent(), \
+             mock.patch.object(webgui, "discover", return_value=([host], "arp")), \
+             mock.patch.object(webgui.fingerprint, "enrich",
+                               return_value=([host], "fp")), \
+             mock.patch.object(webgui.cameras, "hunt",
+                               return_value=([host], "cam-note")), \
+             mock.patch.object(webgui.report, "resolve_hostnames",
+                               side_effect=lambda h: h):
+            r = webgui.run_action("cameras")
+        self.assertTrue(r["ok"])
+        self.assertIn("cam-note", r["note"])
+
+    def test_audit_lists_verdict(self):
+        res = [{"path": "/onvif1", "outcome": "method-rejected",
+                "detail": "RTSP 405"}]
+        with self._consent(), \
+             mock.patch.object(webgui.audit_mod, "audit_camera",
+                               return_value=(res, "method-rejected")):
+            r = webgui.run_action("audit", {"target": "192.168.0.20"})
+        self.assertTrue(r["ok"])
+        self.assertTrue(any("VERDICT" in l for l in r["lines"]))
+
+    def test_audit_needs_target(self):
+        self.assertFalse(webgui.run_action("audit", {})["ok"])
+
+    def test_rssi_monitor_unavailable(self):
+        with mock.patch.object(webgui.net, "local_subnet",
+                               return_value="192.168.0.0/24"), \
+             self._consent(), \
+             mock.patch.object(webgui.rssi, "monitor",
+                               side_effect=webgui.rssi.MonitorUnavailable("no mon")):
+            r = webgui.run_action("rssi", {"target_mac": "aa:bb:cc:dd:ee:ff"})
+        self.assertFalse(r["ok"])
+        self.assertIn("no mon", r["lines"][0])
+
+    def test_unknown_action(self):
+        self.assertFalse(webgui.run_action("bogus")["ok"])
+
+    def test_discover_without_subnet(self):
+        with mock.patch.object(webgui.net, "local_subnet", return_value=None):
+            r = webgui.run_action("discover")
+        self.assertFalse(r["ok"])
+
+    def test_load_html_injects_token(self):
+        html = webgui._load_html("TOK123")
+        self.assertIn("TOK123", html)
+        self.assertNotIn("__TOKEN__", html)
 
 
 if __name__ == "__main__":

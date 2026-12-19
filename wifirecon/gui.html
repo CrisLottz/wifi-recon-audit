@@ -1,0 +1,252 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>WIFIRECON :: RECON DECK</title>
+<style>
+  :root{
+    --bg:#05080f; --panel:#0a1120; --cyan:#19e3ff; --cyan-dim:#0b7c8f;
+    --amber:#ffcf4d; --red:#ff4d6d; --green:#49ffb0; --grid:rgba(25,227,255,.07);
+    --glow:0 0 6px rgba(25,227,255,.7), 0 0 18px rgba(25,227,255,.35);
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;height:100%}
+  body{
+    background:var(--bg); color:var(--cyan);
+    font-family:"Cascadia Mono","Consolas","Courier New",monospace;
+    font-size:14px; line-height:1.5; overflow-x:hidden;
+    background-image:
+      linear-gradient(var(--grid) 1px,transparent 1px),
+      linear-gradient(90deg,var(--grid) 1px,transparent 1px);
+    background-size:42px 42px;
+  }
+  /* CRT scanlines + flicker */
+  body::after{
+    content:""; position:fixed; inset:0; pointer-events:none; z-index:50;
+    background:repeating-linear-gradient(0deg,rgba(0,0,0,0) 0 2px,rgba(0,0,0,.22) 3px);
+    mix-blend-mode:multiply; animation:flick 6s infinite steps(60);
+  }
+  @keyframes flick{0%,97%{opacity:.5}98%{opacity:.25}100%{opacity:.5}}
+  .wrap{max-width:1040px;margin:0 auto;padding:22px 18px 60px}
+
+  header{border:1px solid var(--cyan-dim);padding:16px 18px;position:relative;
+    background:linear-gradient(180deg,rgba(25,227,255,.05),transparent);
+    clip-path:polygon(0 0,100% 0,100% 72%,98% 100%,0 100%);}
+  h1{margin:0;font-size:26px;letter-spacing:6px;text-transform:uppercase;
+    text-shadow:var(--glow);position:relative}
+  h1 .g{animation:glitch 3.5s infinite}
+  @keyframes glitch{
+    0%,92%,100%{text-shadow:var(--glow)}
+    93%{text-shadow:2px 0 var(--red),-2px 0 var(--green)}
+    95%{text-shadow:-2px 0 var(--red),2px 0 var(--cyan)}
+    97%{text-shadow:var(--glow)}
+  }
+  .sub{color:var(--cyan-dim);letter-spacing:3px;font-size:11px;margin-top:6px;text-transform:uppercase}
+  .status{position:absolute;top:16px;right:18px;font-size:11px;text-align:right}
+  .led{display:inline-block;width:9px;height:9px;border-radius:50%;
+    background:var(--red);box-shadow:0 0 8px var(--red);margin-left:7px;vertical-align:middle}
+  .led.on{background:var(--green);box-shadow:0 0 10px var(--green)}
+
+  .bar{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin:18px 0}
+  .field{display:flex;flex-direction:column;gap:3px}
+  .field label{font-size:10px;letter-spacing:2px;color:var(--cyan-dim);text-transform:uppercase}
+  input{background:#02060d;border:1px solid var(--cyan-dim);color:var(--cyan);
+    font-family:inherit;font-size:13px;padding:7px 9px;outline:none;min-width:150px}
+  input:focus{border-color:var(--cyan);box-shadow:var(--glow)}
+
+  .authbtn{margin-left:auto}
+  .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(188px,1fr));gap:12px;margin:8px 0 20px}
+  button.act, .authbtn button{
+    background:linear-gradient(180deg,rgba(25,227,255,.08),rgba(25,227,255,.02));
+    color:var(--cyan);border:1px solid var(--cyan-dim);
+    font-family:inherit;font-size:13px;letter-spacing:2px;text-transform:uppercase;
+    padding:14px 12px;cursor:pointer;position:relative;transition:.12s;
+    clip-path:polygon(0 0,100% 0,100% 70%,92% 100%,0 100%);text-align:left}
+  button.act .k{display:block;font-size:10px;color:var(--cyan-dim);margin-top:5px;letter-spacing:1px;text-transform:none}
+  button.act:hover{border-color:var(--cyan);box-shadow:var(--glow);background:rgba(25,227,255,.14)}
+  button.act:active{transform:translateY(1px)}
+  button:disabled{opacity:.35;cursor:not-allowed;filter:grayscale(.6)}
+  .authbtn button{clip-path:none;padding:9px 16px}
+  .authbtn button.lit{border-color:var(--green);color:var(--green);box-shadow:0 0 10px rgba(73,255,176,.5)}
+
+  .console{border:1px solid var(--cyan-dim);background:var(--panel);min-height:260px;
+    max-height:60vh;overflow:auto;padding:14px 16px;position:relative}
+  .console::before{content:"// OUTPUT STREAM";position:sticky;top:-14px;display:block;
+    color:var(--cyan-dim);font-size:10px;letter-spacing:3px;margin:-14px -16px 10px;
+    padding:6px 16px;background:#060b16;border-bottom:1px solid var(--cyan-dim)}
+  .line{white-space:pre-wrap;word-break:break-word}
+  .line.dim{color:var(--cyan-dim)}
+  .line.ok{color:var(--green)}
+  .line.warn{color:var(--amber)}
+  .line.err{color:var(--red)}
+  .line.crit{color:var(--red);text-shadow:0 0 8px rgba(255,77,109,.6)}
+  .cursor::after{content:"\2588";animation:blink 1s steps(2) infinite;color:var(--cyan)}
+  @keyframes blink{50%{opacity:0}}
+
+  table{border-collapse:collapse;width:100%;margin-top:8px;font-size:12.5px}
+  th,td{border:1px solid var(--cyan-dim);padding:5px 8px;text-align:left;vertical-align:top}
+  th{color:var(--amber);letter-spacing:1px;text-transform:uppercase;font-size:11px}
+  tr:hover td{background:rgba(25,227,255,.06)}
+  td.cam{color:var(--red);text-shadow:0 0 6px rgba(255,77,109,.5)}
+  .foot{color:var(--cyan-dim);font-size:10px;letter-spacing:2px;margin-top:16px;text-transform:uppercase}
+  .mute{cursor:pointer;border:1px solid var(--cyan-dim);background:none;color:var(--cyan-dim);
+    font-family:inherit;padding:2px 8px;font-size:10px}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1><span class="g">WIFIRECON</span> // RECON DECK</h1>
+    <div class="sub">local network &amp; camera audit console</div>
+    <div class="status">
+      <div>LINK <span id="led" class="led"></span></div>
+      <div id="statustxt" style="color:var(--cyan-dim)">STANDBY</div>
+      <button class="mute" id="mute">SOUND: ON</button>
+    </div>
+  </header>
+
+  <div class="bar">
+    <div class="field"><label>subnet (opt)</label><input id="subnet" placeholder="auto /24"></div>
+    <div class="field"><label>target ip</label><input id="target" placeholder="192.168.0.x"></div>
+    <div class="field"><label>target mac</label><input id="mac" placeholder="aa:bb:cc:dd:ee:ff"></div>
+    <div class="authbtn"><button id="auth">[ JACK IN ]</button></div>
+  </div>
+
+  <div class="grid" id="actions">
+    <button class="act" data-act="discover">SCAN NET<span class="k">arp sweep · hosts</span></button>
+    <button class="act" data-act="fingerprint">FINGERPRINT<span class="k">ssdp · mdns</span></button>
+    <button class="act" data-act="cameras">HUNT CAMERAS<span class="k">ports · onvif · rtsp</span></button>
+    <button class="act" data-act="yoosee">YOOSEE SWEEP<span class="k">udp 8899 · :10167</span></button>
+    <button class="act" data-act="audit">RTSP AUDIT<span class="k">needs target ip</span></button>
+    <button class="act" data-act="rssi">RSSI TRACK<span class="k">needs target mac</span></button>
+  </div>
+
+  <div class="console" id="out"></div>
+  <div class="foot">127.0.0.1 only · authorized networks only · unauthorized access is illegal</div>
+</div>
+
+<script>
+const TOKEN = "__TOKEN__";
+let AUTHORIZED = false, SOUND = true, busy = false;
+const out = document.getElementById("out");
+
+/* ---- Web Audio: generated beeps, no asset files ---- */
+let AC = null;
+function ac(){ if(!AC) AC = new (window.AudioContext||window.webkitAudioContext)(); return AC; }
+function tone(freq, dur, type="square", vol=.05, slideTo=null){
+  if(!SOUND) return;
+  const c = ac(), o = c.createOscillator(), g = c.createGain();
+  o.type = type; o.frequency.value = freq;
+  if(slideTo) o.frequency.exponentialRampToValueAtTime(slideTo, c.currentTime+dur);
+  g.gain.value = vol; g.gain.exponentialRampToValueAtTime(.0001, c.currentTime+dur);
+  o.connect(g); g.connect(c.destination); o.start(); o.stop(c.currentTime+dur);
+}
+const sHover = ()=>tone(880,.04,"square",.02);
+const sClick = ()=>tone(320,.08,"square",.05,180);
+const sScan  = ()=>tone(140,.5,"sawtooth",.04,900);
+const sOk    = ()=>{tone(523,.09);setTimeout(()=>tone(659,.09),90);setTimeout(()=>tone(784,.16),180);};
+const sErr   = ()=>tone(120,.35,"sawtooth",.06,70);
+
+/* ---- console helpers ---- */
+function clearOut(){ out.innerHTML=""; }
+function push(text, cls=""){ const d=document.createElement("div"); d.className="line "+cls; d.textContent=text; out.appendChild(d); out.scrollTop=out.scrollHeight; return d; }
+function typeLine(text, cls=""){
+  const d=push("",cls); d.classList.add("cursor"); let i=0;
+  return new Promise(res=>{ const t=setInterval(()=>{ d.textContent=text.slice(0,++i);
+    if(i>=text.length){clearInterval(t);d.classList.remove("cursor");res();} }, 6); });
+}
+function renderTable(cols, rows){
+  const t=document.createElement("table");
+  const h=document.createElement("tr");
+  cols.forEach(c=>{const th=document.createElement("th");th.textContent=c;h.appendChild(th);});
+  t.appendChild(h);
+  rows.forEach(r=>{ const tr=document.createElement("tr");
+    r.forEach((cell,ci)=>{ const td=document.createElement("td");
+      td.textContent=cell;
+      if(cols[ci]==="Labels" && /camera/i.test(cell)) td.className="cam";
+      tr.appendChild(td); });
+    t.appendChild(tr); });
+  out.appendChild(t); out.scrollTop=out.scrollHeight;
+}
+
+function setStatus(txt,on){ document.getElementById("statustxt").textContent=txt;
+  document.getElementById("led").classList.toggle("on",!!on); }
+
+/* ---- actions ---- */
+const ACTIONS = {
+  discover:"ARP SWEEP", fingerprint:"DEVICE FINGERPRINT", cameras:"CAMERA HUNT",
+  yoosee:"YOOSEE/GWELL SWEEP", audit:"RTSP ACCESS AUDIT", rssi:"RSSI PROXIMITY"
+};
+function params(act){
+  const p={};
+  const sub=document.getElementById("subnet").value.trim();
+  if(sub) p.subnet=sub;
+  if(act==="audit") p.target=document.getElementById("target").value.trim();
+  if(act==="rssi") p.target_mac=document.getElementById("mac").value.trim();
+  return p;
+}
+async function run(act){
+  if(busy) return;
+  if(!AUTHORIZED){ sErr(); clearOut();
+    push("! ACCESS DENIED — press [ JACK IN ] and confirm this is your network.","err"); return; }
+  busy=true; setButtons(true); sScan();
+  clearOut();
+  await typeLine(`> INIT ${ACTIONS[act]||act} ...`,"dim");
+  const breach=push("  BREACHING ▓▓▓▓▓▓▓▓▓▓","warn");
+  let dots=0; const anim=setInterval(()=>{ dots=(dots+1)%11;
+    breach.textContent="  BREACHING "+"█".repeat(dots)+"░".repeat(10-dots); },90);
+  setStatus("RUNNING "+act.toUpperCase(),true);
+  try{
+    const res=await fetch("/run",{method:"POST",headers:{"Content-Type":"application/json","X-Token":TOKEN},
+      body:JSON.stringify({action:act,params:params(act)})});
+    const data=await res.json();
+    clearInterval(anim); breach.remove();
+    if(!data.ok){ sErr(); (data.lines||["unknown error"]).forEach(l=>push("! "+l,"err"));
+      setStatus("ERROR",false); return; }
+    sOk();
+    if(data.scope) await typeLine(`> SCOPE ${data.scope}`,"dim");
+    if(data.columns){ if(data.rows.length) renderTable(data.columns,data.rows);
+      else push("  no results.","dim"); }
+    if(data.lines) data.lines.forEach(l=>{
+      let cls="ok";
+      if(/CRITICAL/.test(l)) cls="crit";
+      else if(/HIGH|open-default|open-no-auth/.test(l)) cls="warn";
+      else if(/VERDICT|dBm|frames/.test(l)) cls="ok";
+      else cls="";
+      push("  "+l,cls); });
+    if(data.note) push("// "+data.note,"dim");
+    setStatus("DONE",true);
+  }catch(e){ clearInterval(anim); breach.remove(); sErr();
+    push("! TRANSPORT ERROR: "+e,"err"); setStatus("ERROR",false); }
+  finally{ busy=false; setButtons(false); }
+}
+function setButtons(dis){ document.querySelectorAll("button.act").forEach(b=>b.disabled=dis||!AUTHORIZED); }
+
+/* ---- wiring ---- */
+document.querySelectorAll("button.act").forEach(b=>{
+  b.addEventListener("mouseenter",sHover);
+  b.addEventListener("click",()=>{ sClick(); run(b.dataset.act); });
+});
+document.getElementById("auth").addEventListener("click",function(){
+  AUTHORIZED=!AUTHORIZED; sClick();
+  this.classList.toggle("lit",AUTHORIZED);
+  this.textContent=AUTHORIZED?"[ JACKED IN ]":"[ JACK IN ]";
+  setButtons(false);
+  clearOut();
+  if(AUTHORIZED){ sOk();
+    push("> LINK ESTABLISHED. You confirm these targets are yours to assess.","ok");
+    push("  Select an operation.","dim"); setStatus("AUTHORIZED",true); }
+  else{ push("> LINK DROPPED.","dim"); setStatus("STANDBY",false); }
+});
+document.getElementById("mute").addEventListener("click",function(){
+  SOUND=!SOUND; this.textContent="SOUND: "+(SOUND?"ON":"OFF"); if(SOUND) sClick(); });
+
+/* boot */
+setButtons(false);
+(async()=>{ await typeLine("> WIFIRECON recon deck online.","ok");
+  await typeLine("> Localhost link secured (127.0.0.1).","dim");
+  push("  [ JACK IN ] to authorize, then choose an operation.","dim"); })();
+</script>
+</body>
+</html>

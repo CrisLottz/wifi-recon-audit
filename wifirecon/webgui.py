@@ -1,0 +1,193 @@
+"""Local web GUI — run every phase of the toolkit from buttons.
+
+A localhost-only HTTP server with a single-page, cyberpunk-styled console
+(`gui.html`) so the whole audit can be driven without the CLI. The browser never
+leaves the machine: the server binds 127.0.0.1, checks the Host header (anti
+DNS-rebinding), and requires a per-launch token on the action endpoint so no other
+page can drive it. Every action still passes through the authorization gate.
+
+`run_action` is the seam between the UI and the toolkit; it returns plain dicts
+(so it is unit-testable with the backends mocked), and the HTTP handler is a thin
+shell around it.
+"""
+
+import http.server
+import json
+import os
+import secrets
+import threading
+import webbrowser
+
+from . import consent, net, report
+from .discovery import discover
+from . import fingerprint
+from . import cameras
+from . import yoosee
+from . import audit as audit_mod
+from . import rssi
+
+_HTML_PATH = os.path.join(os.path.dirname(__file__), "gui.html")
+
+
+def _hosts_payload(hosts):
+    hosts = sorted(hosts, key=lambda h: report._ip_key(h.ip))
+    columns = ["IP", "MAC", "Vendor", "Hostname", "Ports", "Labels"]
+    rows = [[h.ip, h.mac or "", h.vendor or "", h.hostname or "",
+             ", ".join(str(p) for p in h.open_ports),
+             ", ".join(h.labels)] for h in hosts]
+    return columns, rows
+
+
+def _err(action, msg):
+    return {"ok": False, "action": action, "lines": [msg]}
+
+
+def run_action(action, params=None):
+    """Dispatch a GUI action to the toolkit; return a JSON-able result dict.
+
+    Shape: {ok, action, scope?, note?, columns?, rows?, lines?, verdict?}.
+    Never raises — failures come back as {ok: False, lines: [...]}."""
+    params = params or {}
+    try:
+        if action in ("discover", "fingerprint", "cameras"):
+            scope = params.get("subnet") or net.local_subnet()
+            if not scope:
+                return _err(action, "No local subnet detected; set one explicitly.")
+            consent.ensure_authorized(scope, assume_yes=True)
+            hosts, method = discover(scope, active=True)
+            if action in ("fingerprint", "cameras"):
+                hosts, fp_note = fingerprint.enrich(hosts, timeout=3.0, scope=scope)
+                method = f"{method}; {fp_note}"
+            if action == "cameras":
+                hosts, cam_note = cameras.hunt(hosts, scope=scope)
+                method = f"{method}; {cam_note}"
+            report.resolve_hostnames(hosts)
+            columns, rows = _hosts_payload(hosts)
+            return {"ok": True, "action": action, "scope": scope,
+                    "note": method, "columns": columns, "rows": rows}
+
+        if action == "yoosee":
+            iface_ip = params.get("iface_ip") or net.primary_ipv4()
+            if not iface_ip:
+                return _err(action, "No local interface detected.")
+            scope = yoosee.scope_for(iface_ip)
+            consent.ensure_authorized(scope, assume_yes=True)
+            seconds = float(params.get("seconds", 8))
+            found = yoosee.discover(iface_ip, seconds=seconds)
+            columns = ["IP", "Via", "Device-ID"]
+            rows = [[ip, ", ".join(v["via"]), v["device_id"]]
+                    for ip, v in sorted(found.items())]
+            note = f"{len(found)} Yoosee/Gwell device(s) on {scope}"
+            return {"ok": True, "action": action, "scope": scope,
+                    "note": note, "columns": columns, "rows": rows}
+
+        if action == "audit":
+            target = (params.get("target") or "").strip()
+            if not target:
+                return _err(action, "Set a target camera IP first.")
+            scope = yoosee.scope_for(target)
+            consent.ensure_authorized(scope, assume_yes=True)
+            port = int(params.get("port", 554))
+            results, verdict = audit_mod.audit_camera(target, port)
+            lines = [f"VERDICT: {verdict}"]
+            for r in results:
+                detail = f" ({r['detail']})" if r.get("detail") else ""
+                lines.append(f"{r['path']:<18} {r['outcome']}{detail}")
+            return {"ok": True, "action": action, "verdict": verdict,
+                    "note": f"RTSP audit of {target}:{port}", "lines": lines}
+
+        if action == "rssi":
+            mac = (params.get("target_mac") or "").strip()
+            if not mac:
+                return _err(action, "Set a target MAC first.")
+            scope = net.local_subnet() or "local-wifi"
+            consent.ensure_authorized(scope, assume_yes=True)
+            seconds = float(params.get("seconds", 8))
+            try:
+                state = rssi.monitor(mac, seconds=seconds)
+            except rssi.MonitorUnavailable as exc:
+                return _err(action, str(exc))
+            if state["count"] == 0:
+                lines = [f"No frames seen from {mac} (idle, other band, or range)."]
+            else:
+                lines = [f"{state['count']} frames; last {state['last']} dBm, "
+                         f"smoothed {state['ema']:.1f} dBm"]
+            return {"ok": True, "action": action, "note": f"RSSI {mac}",
+                    "lines": lines}
+
+        return _err(action, f"Unknown action: {action}")
+    except PermissionError as exc:
+        return _err(action, f"Authorization: {exc}")
+    except Exception as exc:  # the GUI must never 500 on a backend hiccup
+        return _err(action, f"Error: {exc}")
+
+
+def _load_html(token):
+    with open(_HTML_PATH, encoding="utf-8") as fh:
+        return fh.read().replace("__TOKEN__", token)
+
+
+class _Handler(http.server.BaseHTTPRequestHandler):
+    token = ""
+
+    def _host_ok(self):
+        host = self.headers.get("Host", "")
+        return host.startswith(("127.0.0.1", "localhost"))
+
+    def _send(self, code, body, ctype):
+        self.send_response(code)
+        self.send_header("Content-Type", ctype)
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.end_headers()
+        self.wfile.write(body)
+
+    def do_GET(self):
+        if not self._host_ok():
+            self.send_error(403)
+            return
+        if self.path.split("?")[0] in ("/", "/index.html"):
+            self._send(200, _load_html(self.token).encode("utf-8"),
+                       "text/html; charset=utf-8")
+        else:
+            self.send_error(404)
+
+    def do_POST(self):
+        if not self._host_ok():
+            self.send_error(403)
+            return
+        if self.path.split("?")[0] != "/run":
+            self.send_error(404)
+            return
+        if self.headers.get("X-Token", "") != self.token:
+            self.send_error(403)
+            return
+        try:
+            length = int(self.headers.get("Content-Length", "0") or 0)
+            payload = json.loads(self.rfile.read(length) or b"{}")
+        except (ValueError, TypeError):
+            self.send_error(400)
+            return
+        result = run_action(payload.get("action", ""), payload.get("params") or {})
+        self._send(200, json.dumps(result).encode("utf-8"), "application/json")
+
+    def log_message(self, *args):
+        pass  # keep the console clean
+
+
+def serve(host="127.0.0.1", port=0, open_browser=True):
+    """Start the localhost GUI server and (optionally) open the browser."""
+    token = secrets.token_urlsafe(16)
+    handler = type("_BoundHandler", (_Handler,), {"token": token})
+    httpd = http.server.ThreadingHTTPServer((host, port), handler)
+    actual = httpd.server_address[1]
+    url = f"http://{host}:{actual}/"
+    print(f"wifirecon GUI running at {url}  (localhost only, Ctrl-C to stop)")
+    if open_browser:
+        threading.Thread(target=lambda: webbrowser.open(url), daemon=True).start()
+    try:
+        httpd.serve_forever()
+    except KeyboardInterrupt:
+        print("\nGUI stopped.")
+    finally:
+        httpd.server_close()
