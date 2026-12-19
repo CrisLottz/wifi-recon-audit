@@ -85,6 +85,37 @@ def run_action(action, params=None, progress=None):
             return {"ok": True, "action": action, "scope": scope,
                     "note": method, "columns": columns, "rows": rows}
 
+        if action == "map":
+            import ipaddress
+            scope = params.get("subnet") or net.local_subnet()
+            if not scope:
+                return _err(action, "No local subnet detected; set one explicitly.")
+            consent.ensure_authorized(scope, assume_yes=True)
+            _p(f"ARP sweep of {scope}...")
+            hosts, method = discover(scope, active=True)
+            _p(f"{len(hosts)} host(s) up")
+            _p("camera hunt (ports/ONVIF/RTSP)...")
+            hosts, cam_note = cameras.hunt(hosts, scope=scope)
+            _p("resolving hostnames...")
+            report.resolve_hostnames(hosts)
+            gw = str(ipaddress.ip_network(scope, strict=False).network_address + 1)
+            nodes = []
+            for h in sorted(hosts, key=lambda x: report._ip_key(x.ip)):
+                cam = any("camera" in l.lower() for l in h.labels)
+                role = "gateway" if h.ip == gw else ("camera" if cam else "host")
+                nodes.append({"ip": h.ip, "mac": h.mac or "",
+                              "vendor": h.vendor or "", "hostname": h.hostname or "",
+                              "ports": list(h.open_ports), "labels": list(h.labels),
+                              "role": role})
+            if gw not in [n["ip"] for n in nodes]:
+                nodes.insert(0, {"ip": gw, "mac": "", "vendor": "", "hostname": "",
+                                 "ports": [], "labels": ["gateway (assumed)"],
+                                 "role": "gateway"})
+            cams = sum(1 for n in nodes if n["role"] == "camera")
+            return {"ok": True, "action": action, "scope": scope, "gateway": gw,
+                    "note": f"{len(nodes)} node(s), {cams} camera(s); {cam_note}",
+                    "nodes": nodes}
+
         if action == "yoosee":
             iface_ip = params.get("iface_ip") or net.primary_ipv4()
             if not iface_ip:
