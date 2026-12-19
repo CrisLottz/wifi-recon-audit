@@ -22,6 +22,7 @@ _BUILTIN = {
     "F4F5DB": "Espressif / Tuya-class IoT",
     "A020A6": "Espressif",
     "7CDFA1": "Espressif",
+    "FC23CD": "Shenzhen Bilian (Yoosee/Gwell cams)",   # no-name Yoosee cameras
     "D4F547": "Amazon (Echo/Ring)",
     "FCA183": "Amazon",
     "B0C554": "D-Link",
