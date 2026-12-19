@@ -198,6 +198,33 @@ def grab_frame(rtsp_url, out_path, *, timeout=5.0):
         cap.release()
 
 
+def snapshot(rtsp_url, *, timeout=5.0):
+    """Grab one frame from an open RTSP stream and return it as JPEG bytes.
+
+    In-memory sibling of grab_frame for the live GUI view: no file is written and
+    no video is recorded. Returns None if the stream will not open or yields no
+    frame. Raises GrabUnavailable if OpenCV is not installed."""
+    try:
+        cv2 = _import_cv2()
+    except Exception as exc:
+        raise GrabUnavailable("OpenCV is required to view a stream "
+                              f"(pip install opencv-python). Detail: {exc}")
+
+    os.environ.setdefault("OPENCV_FFMPEG_CAPTURE_OPTIONS",
+                          f"rtsp_transport;tcp|stimeout;{int(timeout * 1_000_000)}")
+    cap = cv2.VideoCapture(rtsp_url)
+    try:
+        if not cap.isOpened():
+            return None
+        ok, frame = cap.read()
+        if not ok or frame is None:
+            return None
+        ok2, buf = cv2.imencode(".jpg", frame)
+        return bytes(buf) if ok2 else None
+    finally:
+        cap.release()
+
+
 def proof_path(ip, directory="reports"):
     """A git-ignored output path for a proof frame of `ip`."""
     return os.path.join(directory, f"{ip}_proof_{int(time.time())}.jpg")

@@ -64,6 +64,13 @@ tiles. The API is locked to localhost with a Host-header check and a per-launch
 token, and each action still goes through the authorization gate — press
 **JACK IN** to confirm the network is yours before anything runs.
 
+**VIEW CAM** opens a live view of one of *your own* cameras: enter its IP and the
+**cam pass** you set in the vendor app, and if the camera serves credentialed
+RTSP (ONVIF/RTSP must be enabled on it) a refreshing snapshot appears in the
+panel. The password is used server-side only; it never travels back to the page.
+If the camera refuses RTSP even with the right password it is likely P2P/cloud
+only, and a local view would need reverse-engineering the proprietary protocol.
+
 ## Usage
 
 ```bash
@@ -100,6 +107,9 @@ python -m wifirecon audit --target 192.168.0.50
 
 # Opt-in: if a path is open, save ONE proof frame to reports/ (needs OpenCV).
 python -m wifirecon audit --target 192.168.0.50 --grab
+
+# Try a known credential first (YOUR camera), then the factory defaults.
+python -m wifirecon audit --target 192.168.0.50 --user admin --pass "s3cret"
 
 # No privileges / no Npcap? Read the ARP table only, send no packets:
 python -m wifirecon discover --passive

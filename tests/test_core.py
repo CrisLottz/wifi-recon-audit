@@ -474,6 +474,51 @@ class TestWebGui(unittest.TestCase):
             r = webgui.run_action("discover")
         self.assertFalse(r["ok"])
 
+    def test_view_opens_stream(self):
+        res = [{"path": "/onvif1", "outcome": "open-no-auth", "detail": "",
+                "stream_url": "rtsp://cam/onvif1"}]
+        with self._consent(), \
+             mock.patch.object(webgui.audit_mod, "audit_camera",
+                               return_value=(res, "open-no-auth")):
+            r = webgui.run_action("view", {"target": "192.168.0.20",
+                                           "password": "secret"})
+        self.assertTrue(r["ok"])
+        self.assertIn("stream_id", r)
+        self.assertEqual(webgui._VIEW_STREAMS[r["stream_id"]], "rtsp://cam/onvif1")
+
+    def test_view_no_reachable_stream(self):
+        res = [{"path": "/onvif1", "outcome": "method-rejected",
+                "detail": "RTSP 405"}]
+        with self._consent(), \
+             mock.patch.object(webgui.audit_mod, "audit_camera",
+                               return_value=(res, "method-rejected")):
+            r = webgui.run_action("view", {"target": "192.168.0.20",
+                                           "password": "x"})
+        self.assertFalse(r["ok"])
+
+    def test_view_needs_target(self):
+        self.assertFalse(webgui.run_action("view", {})["ok"])
+
+    def test_snapshot_returns_jpeg_bytes(self):
+        cap = mock.Mock()
+        cap.isOpened.return_value = True
+        cap.read.return_value = (True, "FRAME")
+        cv2 = mock.Mock()
+        cv2.VideoCapture.return_value = cap
+        cv2.imencode.return_value = (True, b"\xff\xd8jpg")
+        with mock.patch.object(audit, "_import_cv2", return_value=cv2):
+            data = audit.snapshot("rtsp://cam/onvif1")
+        self.assertEqual(data, b"\xff\xd8jpg")
+        cap.release.assert_called_once()
+
+    def test_snapshot_none_when_closed(self):
+        cap = mock.Mock()
+        cap.isOpened.return_value = False
+        cv2 = mock.Mock()
+        cv2.VideoCapture.return_value = cap
+        with mock.patch.object(audit, "_import_cv2", return_value=cv2):
+            self.assertIsNone(audit.snapshot("rtsp://cam/onvif1"))
+
     def test_load_html_injects_token(self):
         html = webgui._load_html("TOK123")
         self.assertIn("TOK123", html)

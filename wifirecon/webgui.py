@@ -16,6 +16,7 @@ import json
 import os
 import secrets
 import threading
+import urllib.parse
 import webbrowser
 
 from . import consent, net, report
@@ -27,6 +28,10 @@ from . import audit as audit_mod
 from . import rssi
 
 _HTML_PATH = os.path.join(os.path.dirname(__file__), "gui.html")
+
+# Working stream URLs found by a 'view' action, keyed by a random id so the camera
+# password never travels back to the browser. Session-local; cleared on exit.
+_VIEW_STREAMS = {}
 
 
 def _hosts_payload(hosts):
@@ -115,6 +120,29 @@ def run_action(action, params=None):
             return {"ok": True, "action": action, "note": f"RSSI {mac}",
                     "lines": lines}
 
+        if action == "view":
+            target = (params.get("target") or "").strip()
+            if not target:
+                return _err(action, "Set the camera IP first.")
+            scope = yoosee.scope_for(target)
+            consent.ensure_authorized(scope, assume_yes=True)
+            user = (params.get("user") or "admin").strip()
+            password = params.get("password") or ""
+            port = int(params.get("port", 554))
+            creds = [(user, password)] + list(audit_mod.DEFAULT_CREDS)
+            results, verdict = audit_mod.audit_camera(target, port, creds=creds)
+            open_r = next((r for r in results if r.get("stream_url")), None)
+            if not open_r:
+                return _err(action, f"No viewable stream (verdict: {verdict}). The "
+                            "camera refuses RTSP with this credential - check the "
+                            "password and that ONVIF/RTSP is enabled in the app, or "
+                            "it may be P2P-only.")
+            sid = secrets.token_urlsafe(9)
+            _VIEW_STREAMS[sid] = open_r["stream_url"]
+            return {"ok": True, "action": action, "stream_id": sid,
+                    "note": f"stream open at {open_r['path']} on {target}:{port}",
+                    "lines": [f"VIEW READY - {open_r['path']}"]}
+
         return _err(action, f"Unknown action: {action}")
     except PermissionError as exc:
         return _err(action, f"Authorization: {exc}")
@@ -146,11 +174,36 @@ class _Handler(http.server.BaseHTTPRequestHandler):
         if not self._host_ok():
             self.send_error(403)
             return
-        if self.path.split("?")[0] in ("/", "/index.html"):
+        path = self.path.split("?")[0]
+        if path in ("/", "/index.html"):
             self._send(200, _load_html(self.token).encode("utf-8"),
                        "text/html; charset=utf-8")
+        elif path == "/snapshot":
+            self._serve_snapshot()
         else:
             self.send_error(404)
+
+    def _serve_snapshot(self):
+        qs = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
+        if qs.get("t", [""])[0] != self.token:
+            self.send_error(403)
+            return
+        url = _VIEW_STREAMS.get(qs.get("id", [""])[0])
+        if not url:
+            self.send_error(404)
+            return
+        try:
+            jpg = audit_mod.snapshot(url)
+        except audit_mod.GrabUnavailable:
+            self.send_error(503, "OpenCV not installed")
+            return
+        except Exception:
+            self.send_error(502)
+            return
+        if not jpg:
+            self.send_error(503, "no frame")
+            return
+        self._send(200, jpg, "image/jpeg")
 
     def do_POST(self):
         if not self._host_ok():

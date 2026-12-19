@@ -151,8 +151,14 @@ def _cmd_audit(args):
         sys.exit(str(exc))
 
     paths = args.paths.split(",") if args.paths else audit_mod.DEFAULT_PATHS
+    creds = None
+    if args.user is not None or args.password is not None:
+        # a known credential (owned camera) tried first, then the defaults
+        creds = [(args.user or "admin", args.password or "")] + \
+            list(audit_mod.DEFAULT_CREDS)
     results, verdict = audit_mod.audit_camera(
-        args.target, args.port, paths=paths, timeout=args.timeout)
+        args.target, args.port, paths=paths, timeout=args.timeout,
+        creds=creds or audit_mod.DEFAULT_CREDS)
 
     if args.json:
         import json
@@ -312,6 +318,10 @@ def build_parser():
                    help="comma-separated RTSP paths to try (default: a built-in set)")
     a.add_argument("--timeout", type=float, default=3.0,
                    help="per-request timeout in seconds (default: 3)")
+    a.add_argument("--user",
+                   help="camera username to try first (owned camera; e.g. admin)")
+    a.add_argument("--pass", dest="password",
+                   help="camera password to try first (owned camera)")
     a.add_argument("--grab", action="store_true",
                    help="if a path is open, save ONE proof frame to reports/ "
                         "(needs OpenCV; owned cameras only)")

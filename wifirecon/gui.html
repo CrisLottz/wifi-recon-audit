@@ -89,6 +89,10 @@
   th{color:var(--amber);letter-spacing:1px;text-transform:uppercase;font-size:11px}
   tr:hover td{background:rgba(25,227,255,.06)}
   td.cam{color:var(--red);text-shadow:0 0 6px rgba(255,77,109,.5)}
+  .vpanel{border:1px solid var(--cyan);margin-top:14px;background:#000;box-shadow:var(--glow)}
+  .vhead{display:flex;justify-content:space-between;align-items:center;padding:6px 10px;
+    background:#060b16;border-bottom:1px solid var(--cyan-dim);font-size:11px;letter-spacing:3px;color:var(--amber)}
+  #cam{display:block;width:100%;max-height:60vh;object-fit:contain;background:#000}
   .foot{color:var(--cyan-dim);font-size:10px;letter-spacing:2px;margin-top:16px;text-transform:uppercase}
   .mute{cursor:pointer;border:1px solid var(--cyan-dim);background:none;color:var(--cyan-dim);
     font-family:inherit;padding:2px 8px;font-size:10px}
@@ -110,6 +114,7 @@
     <div class="field"><label>subnet (opt)</label><input id="subnet" placeholder="auto /24"></div>
     <div class="field"><label>target ip</label><input id="target" placeholder="192.168.0.x"></div>
     <div class="field"><label>target mac</label><input id="mac" placeholder="aa:bb:cc:dd:ee:ff"></div>
+    <div class="field"><label>cam pass</label><input id="campass" type="password" placeholder="for VIEW CAM"></div>
     <div class="authbtn"><button id="auth">[ JACK IN ]</button></div>
   </div>
 
@@ -120,9 +125,15 @@
     <button class="act" data-act="yoosee">YOOSEE SWEEP<span class="k">udp 8899 · :10167</span></button>
     <button class="act" data-act="audit">RTSP AUDIT<span class="k">needs target ip</span></button>
     <button class="act" data-act="rssi">RSSI TRACK<span class="k">needs target mac</span></button>
+    <button class="act" data-act="view">VIEW CAM<span class="k">needs ip + pass</span></button>
   </div>
 
   <div class="console" id="out"></div>
+
+  <div class="vpanel" id="vpanel" style="display:none">
+    <div class="vhead"><span>&#9673; LIVE FEED</span><button class="mute" id="stopcam">STOP</button></div>
+    <img id="cam" alt="feed">
+  </div>
   <div class="foot">127.0.0.1 only · authorized networks only · unauthorized access is illegal</div>
 </div>
 
@@ -223,11 +234,44 @@ async function run(act){
 }
 function setButtons(dis){ document.querySelectorAll("button.act").forEach(b=>b.disabled=dis||!AUTHORIZED); }
 
+/* ---- live camera view (snapshot-refresh) ---- */
+let camTimer=null;
+async function viewCam(){
+  if(busy) return;
+  if(!AUTHORIZED){ sErr(); clearOut(); push("! ACCESS DENIED - press [ JACK IN ] first.","err"); return; }
+  busy=true; setButtons(true); sScan(); clearOut();
+  await typeLine("> OPENING FEED ...","dim");
+  const breach=push("  NEGOTIATING RTSP ...","warn"); setStatus("VIEW",true);
+  try{
+    const p={ target:document.getElementById("target").value.trim(),
+              password:document.getElementById("campass").value };
+    const res=await fetch("/run",{method:"POST",headers:{"Content-Type":"application/json","X-Token":TOKEN},
+      body:JSON.stringify({action:"view",params:p})});
+    const data=await res.json(); breach.remove();
+    if(!data.ok){ sErr(); (data.lines||["error"]).forEach(l=>push("! "+l,"err")); setStatus("ERROR",false); return; }
+    sOk(); push("  "+data.lines[0],"ok"); if(data.note) push("// "+data.note,"dim");
+    startCam(data.stream_id);
+  }catch(e){ breach.remove(); sErr(); push("! TRANSPORT ERROR: "+e,"err"); setStatus("ERROR",false); }
+  finally{ busy=false; setButtons(false); }
+}
+function startCam(sid){
+  stopCam();
+  const img=document.getElementById("cam");
+  img.onerror=()=>{};  // a dropped frame just skips; keep the last one
+  const tick=()=>{ img.src="/snapshot?id="+encodeURIComponent(sid)+"&t="+encodeURIComponent(TOKEN)+"&_="+Date.now(); };
+  tick(); camTimer=setInterval(tick,1500);
+  document.getElementById("vpanel").style.display="block";
+}
+function stopCam(){ if(camTimer){clearInterval(camTimer);camTimer=null;}
+  document.getElementById("vpanel").style.display="none";
+  document.getElementById("cam").removeAttribute("src"); }
+
 /* ---- wiring ---- */
 document.querySelectorAll("button.act").forEach(b=>{
   b.addEventListener("mouseenter",sHover);
-  b.addEventListener("click",()=>{ sClick(); run(b.dataset.act); });
+  b.addEventListener("click",()=>{ sClick(); if(b.dataset.act==="view") viewCam(); else run(b.dataset.act); });
 });
+document.getElementById("stopcam").addEventListener("click",()=>{ sClick(); stopCam(); });
 document.getElementById("auth").addEventListener("click",function(){
   AUTHORIZED=!AUTHORIZED; sClick();
   this.classList.toggle("lit",AUTHORIZED);
