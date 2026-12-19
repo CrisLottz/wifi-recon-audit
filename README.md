@@ -123,6 +123,10 @@ python -m wifirecon egress --target 192.168.0.20 --geo   # add country/org
 python -m wifirecon assess                              # summary to the console
 python -m wifirecon assess --md report.md --html report.html
 
+# Hardening — a prioritized fix checklist from what the scan finds.
+python -m wifirecon harden                   # plan to the console
+python -m wifirecon harden --md hardening.md
+
 # Watch mode — baseline the network, then alert on anything new every 5 min.
 python -m wifirecon watch --interval 300          # Ctrl-C to stop
 python -m wifirecon watch --count 1               # one round (for cron)
@@ -162,6 +166,7 @@ The toolkit is built in phases; each attaches as its own subcommand.
 | 6 | **Cloud egress** — watch where a camera phones home and whether it's encrypted; optional country/org lookup (`egress`, `egress --geo`) | ✅ done |
 | + | **Watch mode** — rescan on an interval and alert on new/gone hosts, new ports or new cameras vs a saved baseline (`watch`) | ✅ done |
 | + | **Assessment report** — full scan → findings with severity + fixes, as Markdown and a standalone HTML page (`assess`) | ✅ done |
+| + | **Hardening plan** — findings → a prioritized remediation checklist (`harden`); full guide in [`HARDENING.md`](HARDENING.md) | ✅ done |
 
 Phase 5 is the point of the whole exercise: finding, on your own network, the
 cameras that would let a stranger watch your house — so you can fix them (change
@@ -183,6 +188,7 @@ wifirecon/
   egress.py      Phase 6: cloud-egress capture + encryption/geo classification
   watch.py       Watch mode: periodic rescan + diff against a saved baseline
   assessment.py  Findings with severity + fixes; Markdown & HTML renderers
+  harden.py      Prioritized remediation plan from the findings
   report.py      Markdown / JSON output, reverse-DNS
   webgui.py      localhost web dashboard server + run_action dispatch
   gui.html       the cyberpunk single-page UI (served by webgui)

@@ -5,7 +5,7 @@ import unittest
 from unittest import mock
 
 from wifirecon import oui, report, net, fingerprint, cameras, yoosee, audit, rssi
-from wifirecon import webgui, egress, watch, assessment
+from wifirecon import webgui, egress, watch, assessment, harden
 from wifirecon.discovery import Host, _normalize_mac, arp_table
 
 
@@ -782,6 +782,40 @@ class TestAssessment(unittest.TestCase):
         self.assertIn("<!DOCTYPE html>", page)
         self.assertNotIn("<script>", page)
         self.assertIn("&lt;script&gt;", page)
+
+
+class TestHarden(unittest.TestCase):
+    def _findings(self):
+        return [
+            {"severity": "medium", "ip": "192.168.0.20", "title": "RTSP",
+             "detail": "", "recommendation": "Require a strong password."},
+            {"severity": "critical", "ip": "192.168.0.20", "title": "No auth",
+             "detail": "", "recommendation": "Set a strong password now."},
+            {"severity": "low", "ip": "192.168.0.30", "title": "RTSP2",
+             "detail": "", "recommendation": "Require a strong password."},
+        ]
+
+    def test_action_plan_dedups_and_orders(self):
+        items = harden.action_plan(self._findings())
+        actions = [i["action"] for i in items]
+        # the duplicated recommendation appears once
+        self.assertEqual(actions.count("Require a strong password."), 1)
+        # critical comes first
+        self.assertEqual(items[0]["severity"], "critical")
+        # no private bookkeeping key leaks out
+        self.assertNotIn("_rank", items[0])
+
+    def test_markdown_has_baseline(self):
+        items = harden.action_plan(self._findings())
+        md = harden.to_markdown("192.168.0.0/24", items,
+                                {"cameras": 1, "findings": 3})
+        self.assertIn("# Hardening plan", md)
+        self.assertIn("Baseline", md)
+        self.assertIn("guest SSID", md)
+
+    def test_markdown_no_findings(self):
+        md = harden.to_markdown("s", [], {"cameras": 0, "findings": 0})
+        self.assertIn("baseline below anyway", md)
 
 
 if __name__ == "__main__":
