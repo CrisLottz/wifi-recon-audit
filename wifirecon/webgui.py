@@ -11,6 +11,7 @@ page can drive it. Every action still passes through the authorization gate.
 shell around it.
 """
 
+import base64
 import http.server
 import json
 import os
@@ -48,25 +49,37 @@ def _err(action, msg):
     return {"ok": False, "action": action, "lines": [msg]}
 
 
-def run_action(action, params=None):
+def run_action(action, params=None, progress=None):
     """Dispatch a GUI action to the toolkit; return a JSON-able result dict.
 
     Shape: {ok, action, scope?, note?, columns?, rows?, lines?, verdict?}.
-    Never raises — failures come back as {ok: False, lines: [...]}."""
+    Never raises — failures come back as {ok: False, lines: [...]}.
+    `progress`, if given, is called with short status strings as steps complete
+    (used by the SSE endpoint); it never changes the return value."""
     params = params or {}
+
+    def _p(msg):
+        if progress:
+            progress(msg)
+
     try:
         if action in ("discover", "fingerprint", "cameras"):
             scope = params.get("subnet") or net.local_subnet()
             if not scope:
                 return _err(action, "No local subnet detected; set one explicitly.")
             consent.ensure_authorized(scope, assume_yes=True)
+            _p(f"ARP sweep of {scope}...")
             hosts, method = discover(scope, active=True)
+            _p(f"{len(hosts)} host(s) up")
             if action in ("fingerprint", "cameras"):
+                _p("fingerprinting (SSDP/mDNS)...")
                 hosts, fp_note = fingerprint.enrich(hosts, timeout=3.0, scope=scope)
                 method = f"{method}; {fp_note}"
             if action == "cameras":
+                _p("camera hunt (ports/ONVIF/RTSP)...")
                 hosts, cam_note = cameras.hunt(hosts, scope=scope)
                 method = f"{method}; {cam_note}"
+            _p("resolving hostnames...")
             report.resolve_hostnames(hosts)
             columns, rows = _hosts_payload(hosts)
             return {"ok": True, "action": action, "scope": scope,
@@ -79,6 +92,7 @@ def run_action(action, params=None):
             scope = yoosee.scope_for(iface_ip)
             consent.ensure_authorized(scope, assume_yes=True)
             seconds = float(params.get("seconds", 8))
+            _p(f"probing UDP 8899 + listening :10167 for {seconds:.0f}s...")
             found = yoosee.discover(iface_ip, seconds=seconds)
             columns = ["IP", "Via", "Device-ID"]
             rows = [[ip, ", ".join(v["via"]), v["device_id"]]
@@ -94,6 +108,7 @@ def run_action(action, params=None):
             scope = yoosee.scope_for(target)
             consent.ensure_authorized(scope, assume_yes=True)
             port = int(params.get("port", 554))
+            _p(f"testing RTSP paths + default creds on {target}:{port}...")
             results, verdict = audit_mod.audit_camera(target, port)
             lines = [f"VERDICT: {verdict}"]
             for r in results:
@@ -109,6 +124,7 @@ def run_action(action, params=None):
             scope = net.local_subnet() or "local-wifi"
             consent.ensure_authorized(scope, assume_yes=True)
             seconds = float(params.get("seconds", 8))
+            _p(f"listening for frames from {mac} for {seconds:.0f}s...")
             try:
                 state = rssi.monitor(mac, seconds=seconds)
             except rssi.MonitorUnavailable as exc:
@@ -128,6 +144,7 @@ def run_action(action, params=None):
             scope = yoosee.scope_for(target)
             consent.ensure_authorized(scope, assume_yes=True)
             seconds = int(float(params.get("seconds", 20)))
+            _p(f"capturing traffic to/from {target} for {seconds}s...")
             try:
                 rows = egress_mod.observe(target, seconds=seconds)
             except egress_mod.EgressUnavailable as exc:
@@ -207,8 +224,39 @@ class _Handler(http.server.BaseHTTPRequestHandler):
                        "text/html; charset=utf-8")
         elif path == "/snapshot":
             self._serve_snapshot()
+        elif path == "/stream":
+            self._serve_stream()
         else:
             self.send_error(404)
+
+    def _sse(self, event, data):
+        try:
+            self.wfile.write(f"event: {event}\ndata: {data}\n\n".encode("utf-8"))
+            self.wfile.flush()
+        except OSError:
+            pass
+
+    def _serve_stream(self):
+        qs = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
+        if qs.get("t", [""])[0] != self.token:
+            self.send_error(403)
+            return
+        action = qs.get("action", [""])[0]
+        params = {}
+        raw = qs.get("params", [""])[0]
+        if raw:
+            try:
+                params = json.loads(
+                    base64.urlsafe_b64decode(raw + "===").decode("utf-8"))
+            except (ValueError, TypeError):
+                params = {}
+        self.send_response(200)
+        self.send_header("Content-Type", "text/event-stream")
+        self.send_header("Cache-Control", "no-cache")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.end_headers()
+        result = run_action(action, params, progress=lambda m: self._sse("step", m))
+        self._sse("result", json.dumps(result))
 
     def _serve_snapshot(self):
         qs = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)

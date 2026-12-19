@@ -555,6 +555,19 @@ class TestWebGui(unittest.TestCase):
         with mock.patch.object(audit, "_import_cv2", return_value=cv2):
             self.assertIsNone(audit.snapshot("rtsp://cam/onvif1"))
 
+    def test_run_action_progress_steps(self):
+        host = Host(ip="192.168.0.5", mac="x")
+        steps = []
+        with mock.patch.object(webgui.net, "local_subnet",
+                               return_value="192.168.0.0/24"), \
+             self._consent(), \
+             mock.patch.object(webgui, "discover", return_value=([host], "arp")), \
+             mock.patch.object(webgui.report, "resolve_hostnames",
+                               side_effect=lambda h: h):
+            r = webgui.run_action("discover", progress=steps.append)
+        self.assertTrue(r["ok"])
+        self.assertTrue(any("ARP sweep" in s for s in steps))
+
     def test_load_html_injects_token(self):
         html = webgui._load_html("TOK123")
         self.assertIn("TOK123", html)

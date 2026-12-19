@@ -59,8 +59,8 @@ python -m wifirecon gui
 ```
 
 It serves a single page on `127.0.0.1` only (no external access), opens your
-browser, and runs discover / fingerprint / cameras / yoosee / audit / rssi from
-tiles. The API is locked to localhost with a Host-header check and a per-launch
+browser, and runs discover / fingerprint / cameras / yoosee / audit / rssi /
+egress from tiles, streaming each step live into the console as it runs (SSE). The API is locked to localhost with a Host-header check and a per-launch
 token, and each action still goes through the authorization gate — press
 **JACK IN** to confirm the network is yours before anything runs.
 
