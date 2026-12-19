@@ -105,10 +105,57 @@ class TestCameras(unittest.TestCase):
     def test_hunt_labels_camera(self):
         hosts = [Host(ip="192.168.1.50", mac="40:16:3b:aa:bb:cc")]
         with mock.patch.object(cameras, "scan_ports", return_value=[554, 8000]), \
-             mock.patch.object(cameras, "ws_discovery", return_value={}):
+             mock.patch.object(cameras, "ws_discovery", return_value={}), \
+             mock.patch.object(cameras, "rtsp_options", return_value=set()):
             out, note = cameras.hunt(hosts, scope="192.168.1.0/24")
         self.assertIn("camera (likely)", out[0].labels)
         self.assertEqual(out[0].open_ports, [554, 8000])
+
+
+class TestRtspFingerprint(unittest.TestCase):
+    # the real header a Yoosee/Gwell camera sends — note the missing space
+    # before USER_CMD_SET, which the parser must tolerate.
+    YOOSEE = ("RTSP/1.0 405 Method Not Allowed\r\nCSeq: 1\r\n"
+              "Allow: OPTIONS, DESCRIBE, SETUP, TEARDOWN, PLAY, PAUSE, "
+              "GET_PARAMETER, SET_PARAMETER,USER_CMD_SET\r\n\r\n")
+    STANDARD = ("RTSP/1.0 200 OK\r\nCSeq: 1\r\n"
+                "Allow: OPTIONS, DESCRIBE, SETUP, TEARDOWN, PLAY, PAUSE\r\n\r\n")
+
+    def test_parse_allow_tolerates_missing_space(self):
+        methods = cameras.parse_allow(self.YOOSEE)
+        self.assertIn("USER_CMD_SET", methods)
+        self.assertIn("DESCRIBE", methods)
+
+    def test_parse_allow_no_header(self):
+        self.assertEqual(cameras.parse_allow("RTSP/1.0 200 OK\r\n\r\n"), set())
+
+    def test_rtsp_family_detects_yoosee(self):
+        self.assertEqual(cameras.rtsp_family(cameras.parse_allow(self.YOOSEE)),
+                         "Yoosee/Gwell family")
+
+    def test_rtsp_family_none_for_standard(self):
+        self.assertEqual(cameras.rtsp_family(cameras.parse_allow(self.STANDARD)), "")
+
+    def test_hunt_labels_yoosee_from_rtsp(self):
+        # a lone RTSP port scores 3 on its own; the point here is the family
+        # label and that the fingerprint runs. Camera has only 554 open.
+        hosts = [Host(ip="192.168.0.20", mac="fc:23:cd:6b:8a:fb")]
+        with mock.patch.object(cameras, "scan_ports", return_value=[554]), \
+             mock.patch.object(cameras, "ws_discovery", return_value={}), \
+             mock.patch.object(cameras, "rtsp_options",
+                               return_value={"USER_CMD_SET", "DESCRIBE"}):
+            out, note = cameras.hunt(hosts, scope="192.168.0.0/24")
+        self.assertIn("IP camera (Yoosee/Gwell family)", out[0].labels)
+        self.assertIn("camera (likely)", out[0].labels)
+
+    def test_hunt_rtsp_disabled_skips_fingerprint(self):
+        hosts = [Host(ip="192.168.0.20", mac="fc:23:cd:6b:8a:fb")]
+        with mock.patch.object(cameras, "scan_ports", return_value=[554]), \
+             mock.patch.object(cameras, "ws_discovery", return_value={}), \
+             mock.patch.object(cameras, "rtsp_options") as rtsp:
+            out, note = cameras.hunt(hosts, scope="192.168.0.0/24", rtsp=False)
+        rtsp.assert_not_called()
+        self.assertNotIn("IP camera (Yoosee/Gwell family)", out[0].labels)
 
 
 class TestReportPorts(unittest.TestCase):
