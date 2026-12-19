@@ -16,6 +16,7 @@ from . import cameras
 from . import yoosee
 from . import audit as audit_mod
 from . import rssi
+from . import egress as egress_mod
 from . import webgui
 
 
@@ -217,6 +218,55 @@ def _cmd_rssi(args):
               f"smoothed {state['ema']:.1f} dBm.")
 
 
+def _cmd_egress(args):
+    scope = yoosee.scope_for(args.target)
+    try:
+        consent.ensure_authorized(scope, assume_yes=args.yes)
+    except PermissionError as exc:
+        sys.exit(str(exc))
+
+    print(f"Watching traffic to/from {args.target} for {args.seconds}s "
+          "(Ctrl-C to stop early)...")
+    try:
+        rows = egress_mod.observe(args.target, seconds=args.seconds,
+                                  iface=args.iface)
+    except egress_mod.EgressUnavailable as exc:
+        sys.exit(str(exc))
+
+    geo = {}
+    if args.geo:
+        geo = egress_mod.geolocate([r["remote"] for r in rows if r["public"]])
+        if geo.get("_error"):
+            print(f"(geo lookup failed: {geo['_error']})")
+            geo = {}
+
+    if args.json:
+        import json
+        for r in rows:
+            r["geo"] = geo.get(r["remote"])
+        print(json.dumps({"target": args.target, "flows": rows}, indent=2))
+        return
+
+    if not rows:
+        print("\nNo traffic seen. On a switched LAN the PC can't see the camera's "
+              "WAN traffic unless it is in the path (make the PC a Wi-Fi hotspot "
+              "the camera joins, use a mirror port, or run this on the router).")
+        return
+    public = [r for r in rows if r["public"]]
+    print(f"\n{len(rows)} flow(s), {len(public)} leaving the LAN:\n")
+    for r in rows:
+        where = "PUBLIC" if r["public"] else "lan"
+        tail = ""
+        if r["public"] and r["remote"] in geo:
+            g = geo[r["remote"]]
+            tail = f"  [{g['cc']} {g['country']} - {g['org']}]"
+        print(f"  {where:<6} {r['remote']:<16}:{r['port']:<6} {r['proto']:<4} "
+              f"{r['class']:<26} {r['pkts']} pkt{tail}")
+    if public:
+        print("\nThis camera sends data off the LAN. UDP flows to public IPs are "
+              "the classic P2P/cloud path; run with --geo to see the countries.")
+
+
 def _cmd_gui(args):
     webgui.serve(port=args.port, open_browser=not args.no_browser)
 
@@ -342,6 +392,21 @@ def build_parser():
     rs.add_argument("-y", "--yes", action="store_true",
                     help="record authorization without prompting (own networks)")
     rs.set_defaults(func=_cmd_rssi)
+
+    eg = sub.add_parser("egress",
+                        help="Phase 6: watch where a camera sends data and whether "
+                             "it is encrypted (owned networks only)")
+    eg.add_argument("--target", required=True, help="camera IP to watch")
+    eg.add_argument("--seconds", type=int, default=20,
+                    help="capture duration in seconds (default: 20)")
+    eg.add_argument("--iface", help="capture interface (default: scapy's default)")
+    eg.add_argument("--geo", action="store_true",
+                    help="look up country/org of public IPs via ip-api.com "
+                         "(opt-in; sends only the camera's cloud IPs)")
+    eg.add_argument("--json", action="store_true", help="output JSON, not text")
+    eg.add_argument("-y", "--yes", action="store_true",
+                    help="record authorization without prompting (own networks)")
+    eg.set_defaults(func=_cmd_egress)
 
     g = sub.add_parser("gui",
                        help="launch the local cyberpunk web dashboard (localhost)")

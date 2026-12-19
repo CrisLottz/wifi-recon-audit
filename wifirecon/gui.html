@@ -125,6 +125,7 @@
     <button class="act" data-act="yoosee">YOOSEE SWEEP<span class="k">udp 8899 · :10167</span></button>
     <button class="act" data-act="audit">RTSP AUDIT<span class="k">needs target ip</span></button>
     <button class="act" data-act="rssi">RSSI TRACK<span class="k">needs target mac</span></button>
+    <button class="act" data-act="egress">EGRESS<span class="k">cloud phone-home</span></button>
     <button class="act" data-act="view">VIEW CAM<span class="k">needs ip + pass</span></button>
   </div>
 
@@ -193,7 +194,7 @@ function params(act){
   const p={};
   const sub=document.getElementById("subnet").value.trim();
   if(sub) p.subnet=sub;
-  if(act==="audit") p.target=document.getElementById("target").value.trim();
+  if(act==="audit"||act==="egress") p.target=document.getElementById("target").value.trim();
   if(act==="rssi") p.target_mac=document.getElementById("mac").value.trim();
   return p;
 }

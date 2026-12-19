@@ -3,7 +3,7 @@ import unittest
 from unittest import mock
 
 from wifirecon import oui, report, net, fingerprint, cameras, yoosee, audit, rssi
-from wifirecon import webgui
+from wifirecon import webgui, egress
 from wifirecon.discovery import Host, _normalize_mac, arp_table
 
 
@@ -557,6 +557,77 @@ class TestWebGui(unittest.TestCase):
         html = webgui._load_html("TOK123")
         self.assertIn("TOK123", html)
         self.assertNotIn("__TOKEN__", html)
+
+
+class TestEgress(unittest.TestCase):
+    def test_is_public(self):
+        self.assertTrue(egress.is_public("8.8.8.8"))
+        self.assertFalse(egress.is_public("192.168.0.20"))
+        self.assertFalse(egress.is_public("10.1.2.3"))
+        self.assertFalse(egress.is_public("not-an-ip"))
+
+    def test_classify_tls_by_payload(self):
+        # TLS record: handshake (0x16) + version 0x03xx
+        self.assertEqual(egress.classify("TCP", 8443, b"\x16\x03\x01\x00\x50"),
+                         "encrypted (TLS)")
+
+    def test_classify_plaintext_http(self):
+        self.assertEqual(egress.classify("TCP", 80, b"GET / HTTP/1.1\r\n"),
+                         "plaintext (HTTP)")
+
+    def test_classify_udp_opaque(self):
+        self.assertEqual(egress.classify("UDP", 10167), "UDP (proprietary/opaque)")
+
+    def test_classify_port_hint(self):
+        self.assertEqual(egress.classify("TCP", 443), "encrypted (TLS port)")
+        self.assertEqual(egress.classify("TCP", 8081), "unknown")
+
+    def test_summarize_sorts_public_first(self):
+        flows = {
+            ("192.168.0.1", 53, "UDP"): {"out": 1, "in": 1, "bytes": 100, "class": ""},
+            ("47.52.1.1", 8800, "UDP"): {"out": 5, "in": 5, "bytes": 5000,
+                                         "class": "UDP (proprietary/opaque)"},
+        }
+        rows = egress.summarize(flows)
+        self.assertTrue(rows[0]["public"])
+        self.assertEqual(rows[0]["remote"], "47.52.1.1")
+
+    def test_geolocate_parses_batch(self):
+        fake = [{"query": "47.52.1.1", "country": "China", "countryCode": "CN",
+                 "org": "Alibaba", "as": "AS37963"}]
+        resp = mock.MagicMock()
+        resp.read.return_value = json.dumps(fake).encode()
+        resp.__enter__.return_value = resp
+        with mock.patch.object(egress.urllib.request, "urlopen", return_value=resp):
+            out = egress.geolocate(["47.52.1.1", "192.168.0.1"])
+        self.assertEqual(out["47.52.1.1"]["cc"], "CN")
+        self.assertNotIn("192.168.0.1", out)  # private IPs are not sent
+
+    def test_geolocate_empty_without_public(self):
+        self.assertEqual(egress.geolocate(["192.168.0.1", "10.0.0.2"]), {})
+
+    def test_run_action_egress(self):
+        rows = [{"remote": "47.52.1.1", "port": 8800, "proto": "UDP",
+                 "public": True, "class": "UDP (proprietary/opaque)", "pkts": 10,
+                 "bytes": 9000}]
+        with mock.patch.object(webgui.net, "local_subnet",
+                               return_value="192.168.0.0/24"), \
+             mock.patch.object(webgui.consent, "ensure_authorized",
+                               return_value={}), \
+             mock.patch.object(webgui.egress_mod, "observe", return_value=rows):
+            r = webgui.run_action("egress", {"target": "192.168.0.20"})
+        self.assertTrue(r["ok"])
+        self.assertIn("leaving the LAN", r["note"])
+        self.assertEqual(r["rows"][0][0], "PUBLIC")
+
+    def test_run_action_egress_unavailable(self):
+        with mock.patch.object(webgui.consent, "ensure_authorized",
+                               return_value={}), \
+             mock.patch.object(webgui.egress_mod, "observe",
+                               side_effect=egress.EgressUnavailable("no npcap")):
+            r = webgui.run_action("egress", {"target": "192.168.0.20"})
+        self.assertFalse(r["ok"])
+        self.assertIn("no npcap", r["lines"][0])
 
 
 if __name__ == "__main__":
