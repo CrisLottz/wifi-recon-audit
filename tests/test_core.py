@@ -317,6 +317,60 @@ class TestAudit(unittest.TestCase):
         self.assertEqual(verdict, "open-no-auth")
 
 
+class TestGrabber(unittest.TestCase):
+    OK = "RTSP/1.0 200 OK\r\nCSeq: 1\r\nContent-Type: application/sdp\r\n\r\nv=0\r\n"
+    DIGEST_401 = ('RTSP/1.0 401 Unauthorized\r\nCSeq: 1\r\n'
+                  'WWW-Authenticate: Digest realm="IPCamera", nonce="abc123"\r\n\r\n')
+
+    def test_stream_url_set_when_open_no_auth(self):
+        with mock.patch.object(audit, "_rtsp_exchange", return_value=self.OK):
+            r = audit.audit_path("1.2.3.4", 554, "/onvif1")
+        self.assertEqual(r["stream_url"], "rtsp://1.2.3.4:554/onvif1")
+
+    def test_stream_url_includes_default_cred(self):
+        def fake(ip, port, request, timeout=3.0):
+            return self.OK if "Authorization:" in request else self.DIGEST_401
+        with mock.patch.object(audit, "_rtsp_exchange", side_effect=fake):
+            r = audit.audit_path("1.2.3.4", 554, "/onvif1")
+        self.assertTrue(r["stream_url"].startswith("rtsp://admin:"))
+        self.assertIn("@1.2.3.4:554/onvif1", r["stream_url"])
+
+    def _fake_cv2(self, opened=True, read=(True, "FRAME"), wrote=True):
+        cap = mock.Mock()
+        cap.isOpened.return_value = opened
+        cap.read.return_value = read
+        cv2 = mock.Mock()
+        cv2.VideoCapture.return_value = cap
+        cv2.imwrite.return_value = wrote
+        return cv2, cap
+
+    def test_grab_frame_success(self):
+        cv2, cap = self._fake_cv2()
+        with mock.patch.object(audit, "_import_cv2", return_value=cv2), \
+             mock.patch("os.makedirs"):
+            ok = audit.grab_frame("rtsp://1.2.3.4:554/onvif1", "reports/x.jpg")
+        self.assertTrue(ok)
+        cv2.imwrite.assert_called_once_with("reports/x.jpg", "FRAME")
+        cap.release.assert_called_once()
+
+    def test_grab_frame_no_frame(self):
+        cv2, _ = self._fake_cv2(read=(False, None))
+        with mock.patch.object(audit, "_import_cv2", return_value=cv2):
+            ok = audit.grab_frame("rtsp://1.2.3.4:554/onvif1", "reports/x.jpg")
+        self.assertFalse(ok)
+
+    def test_grab_frame_unavailable_without_opencv(self):
+        with mock.patch.object(audit, "_import_cv2",
+                               side_effect=ImportError("no cv2")):
+            with self.assertRaises(audit.GrabUnavailable):
+                audit.grab_frame("rtsp://1.2.3.4:554/onvif1", "reports/x.jpg")
+
+    def test_proof_path_is_in_reports(self):
+        p = audit.proof_path("1.2.3.4")
+        self.assertTrue(p.replace("\\", "/").startswith("reports/1.2.3.4_proof_"))
+        self.assertTrue(p.endswith(".jpg"))
+
+
 class TestRssi(unittest.TestCase):
     def test_ema_first_sample(self):
         self.assertEqual(rssi.ema(None, -50), -50)
