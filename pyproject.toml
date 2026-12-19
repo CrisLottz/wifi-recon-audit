@@ -10,10 +10,25 @@ readme = "README.md"
 requires-python = ">=3.10"
 license = { text = "MIT" }
 dependencies = []
+keywords = ["wifi", "network", "security", "camera", "rtsp", "onvif", "audit",
+            "pentest", "iot"]
+classifiers = [
+    "Programming Language :: Python :: 3",
+    "License :: OSI Approved :: MIT License",
+    "Operating System :: OS Independent",
+    "Topic :: Security",
+    "Topic :: System :: Networking :: Monitoring",
+    "Environment :: Console",
+]
+
+[project.urls]
+Homepage = "https://github.com/CrisLottz/wifi-recon-audit"
+Issues = "https://github.com/CrisLottz/wifi-recon-audit/issues"
 
 [project.optional-dependencies]
 active = ["scapy>=2.5.0"]
 grab = ["opencv-python>=4.8.0"]
+all = ["scapy>=2.5.0", "opencv-python>=4.8.0"]
 
 [project.scripts]
 wifirecon = "wifirecon.cli:main"

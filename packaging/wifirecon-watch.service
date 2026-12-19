@@ -1,0 +1,27 @@
+# systemd unit: run wifirecon watch continuously on a headless host (e.g. a Pi).
+#
+# Install (see packaging/README.md):
+#   sudo cp packaging/wifirecon-watch.service /etc/systemd/system/
+#   sudo systemctl enable --now wifirecon-watch
+#
+# Edit User, the subnet and the install path for your machine. -y records
+# authorization without prompting; use it only on a network you own.
+
+[Unit]
+Description=wifirecon network watch (new-device / new-camera alerts)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=pi
+# Point ExecStart at the venv's wifirecon, or just "wifirecon" if installed
+# system-wide. --subnet is optional (auto-detected) but explicit is safer here.
+ExecStart=/home/pi/.local/bin/wifirecon watch --subnet 192.168.0.0/24 --interval 300 -y
+Restart=on-failure
+RestartSec=30
+# watch needs raw-socket capture; grant just that instead of running as root:
+AmbientCapabilities=CAP_NET_RAW CAP_NET_ADMIN
+
+[Install]
+WantedBy=multi-user.target
