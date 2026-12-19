@@ -107,6 +107,7 @@
   .mappanel svg{display:block;width:100%;height:auto}
   .mapnode{cursor:default}
   .mapnode text{font-family:Consolas,monospace;font-size:10px;fill:#9fc7d6}
+  .mapnode text.nlabel{font-size:9px;fill:#ffcf4d;opacity:.9}
   .ncam{animation:campulse 1.6s ease-in-out infinite}
   @keyframes campulse{0%,100%{opacity:1}50%{opacity:.4}}
   .vpanel{border:1px solid var(--cyan);margin-top:14px;background:#000;box-shadow:var(--glow)}
@@ -324,13 +325,18 @@ function drawMap(data){
     s+=`<line x1="${g[0]}" y1="${g[1]}" x2="${p[0]}" y2="${p[1]}" stroke="#143241" stroke-width="1"/>`; });
   function node(n){ const p=pos.get(n), col=NODE_COLOR[n.role]||"#19e3ff";
     const r=n.role==="gateway"?11:7, cls=n.role==="camera"?"ncam":"";
-    const tip=esc(n.ip+(n.vendor?"  "+n.vendor:"")+(n.ports.length?"  ports "+n.ports.join(","):"")
+    const tip=esc((n.label?n.label+"  —  ":"")+n.ip+(n.vendor?"  "+n.vendor:"")
+      +(n.ports.length?"  ports "+n.ports.join(","):"")
       +(n.labels.length?"  ["+n.labels.join(", ")+"]":""));
     const name=esc(n.hostname||n.ip);
+    const label=esc(n.label||"");
+    let txt=`<text x="${p[0]}" y="${p[1]+r+12}" text-anchor="middle">${name}</text>`;
+    if(label && label!==name)
+      txt+=`<text class="nlabel" x="${p[0]}" y="${p[1]+r+23}" text-anchor="middle">${label}</text>`;
     return `<g class="mapnode"><title>${tip}</title>`
       +`<circle class="${cls}" cx="${p[0]}" cy="${p[1]}" r="${r}" fill="${col}" `
       +`fill-opacity="0.18" stroke="${col}" stroke-width="2"/>`
-      +`<text x="${p[0]}" y="${p[1]+r+12}" text-anchor="middle">${name}</text></g>`; }
+      +txt+`</g>`; }
   others.forEach(n=>{ s+=node(n); });
   if(gw) s+=node(gw);
   // legend

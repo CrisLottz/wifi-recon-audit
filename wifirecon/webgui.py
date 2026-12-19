@@ -29,6 +29,7 @@ from . import yoosee
 from . import audit as audit_mod
 from . import rssi
 from . import egress as egress_mod
+from . import identify
 
 _HTML_PATH = os.path.join(os.path.dirname(__file__), "gui.html")
 
@@ -117,8 +118,9 @@ def _run_terminal(cmd, emit):
 
 def _hosts_payload(hosts):
     hosts = sorted(hosts, key=lambda h: report._ip_key(h.ip))
-    columns = ["IP", "MAC", "Vendor", "Hostname", "Ports", "Labels"]
-    rows = [[h.ip, h.mac or "", h.vendor or "", h.hostname or "",
+    columns = ["IP", "MAC", "Vendor", "Device", "Hostname", "Ports", "Labels"]
+    rows = [[h.ip, h.mac or "", h.vendor or "", identify.device_label(h),
+             h.hostname or "",
              ", ".join(str(p) for p in h.open_ports),
              ", ".join(h.labels)] for h in hosts]
     return columns, rows
@@ -186,6 +188,8 @@ def run_action(action, params=None, progress=None):
             _p(f"ARP sweep of {scope}...")
             hosts, method = discover(scope, active=True)
             _p(f"{len(hosts)} host(s) up")
+            _p("fingerprinting (SSDP/mDNS, device models)...")
+            hosts, fp_note = fingerprint.enrich(hosts, timeout=3.0, scope=scope)
             _p("camera hunt (ports/ONVIF/RTSP)...")
             hosts, cam_note = cameras.hunt(hosts, scope=scope)
             _p("resolving hostnames...")
@@ -197,15 +201,19 @@ def run_action(action, params=None, progress=None):
                 role = "gateway" if h.ip == gw else ("camera" if cam else "host")
                 nodes.append({"ip": h.ip, "mac": h.mac or "",
                               "vendor": h.vendor or "", "hostname": h.hostname or "",
+                              "model": h.model or "", "label": identify.device_label(h),
                               "ports": list(h.open_ports), "labels": list(h.labels),
                               "role": role})
             if gw not in [n["ip"] for n in nodes]:
                 nodes.insert(0, {"ip": gw, "mac": "", "vendor": "", "hostname": "",
+                                 "model": "", "label": "gateway",
                                  "ports": [], "labels": ["gateway (assumed)"],
                                  "role": "gateway"})
             cams = sum(1 for n in nodes if n["role"] == "camera")
+            ided = sum(1 for n in nodes if n.get("model"))
             return {"ok": True, "action": action, "scope": scope, "gateway": gw,
-                    "note": f"{len(nodes)} node(s), {cams} camera(s); {cam_note}",
+                    "note": f"{len(nodes)} node(s), {cams} camera(s), "
+                            f"{ided} with a model; {fp_note}; {cam_note}",
                     "nodes": nodes}
 
         if action == "yoosee":
