@@ -292,6 +292,11 @@ Design choices:
 <table>
   <tr>
     <td width="33%" valign="top">
+      <a href="https://github.com/CrisLottz/win10-hdd-optimizer"><img src="https://raw.githubusercontent.com/CrisLottz/win10-hdd-optimizer/main/docs/brand/win10-hdd-optimizer_social_preview.jpg" alt="win10-hdd-optimizer"></a><br>
+      <a href="https://github.com/CrisLottz/win10-hdd-optimizer"><b>win10-hdd-optimizer</b></a><br>
+      A script that turns off what keeps a hard drive busy on Windows 10.
+    </td>
+    <td width="33%" valign="top">
       <a href="https://github.com/CrisLottz/wayfinder"><img src="https://raw.githubusercontent.com/CrisLottz/wayfinder/main/docs/brand/wayfinder_social_preview.jpg" alt="Wayfinder"></a><br>
       <a href="https://github.com/CrisLottz/wayfinder"><b>Wayfinder</b></a><br>
       A local voice agent for Windows: ask it where something is and it shows you.
@@ -300,11 +305,6 @@ Design choices:
       <a href="https://github.com/CrisLottz/herdr-dashboard"><img src="https://raw.githubusercontent.com/CrisLottz/herdr-dashboard/main/docs/brand/herdr-dashboard_social_preview.jpg" alt="herdr-dashboard"></a><br>
       <a href="https://github.com/CrisLottz/herdr-dashboard"><b>herdr-dashboard</b></a><br>
       A Herdr plugin: your agents, dev ports, worktrees and system stats, live.
-    </td>
-    <td width="33%" valign="top">
-      <a href="https://github.com/CrisLottz/vaultscapes"><img src="https://raw.githubusercontent.com/CrisLottz/vaultscapes/main/docs/brand/vaultscapes_social_preview.jpg" alt="Vaultscapes"></a><br>
-      <a href="https://github.com/CrisLottz/vaultscapes"><b>Vaultscapes</b></a><br>
-      Your Obsidian vault as a galaxy, a brain or a synoptic chart.
     </td>
   </tr>
 </table>
