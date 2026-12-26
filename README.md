@@ -1,4 +1,38 @@
-# wifi-recon-audit
+<p align="center">
+  <img src="docs/brand/wifi-recon-audit_logo_512.png" alt="The wifi-recon-audit logo: a striped Wi-Fi signal whose dot is an eye" width="140">
+</p>
+
+<h1 align="center">wifi-recon-audit</h1>
+
+<p align="center">
+  <b>See every device on your Wi-Fi, and what it leaves open.</b><br>
+  It maps the network, identifies each device, flags the security cameras<br>
+  and checks them for weak defaults. Only for networks you own or may test.
+</p>
+
+<p align="center">
+  <a href="CHANGELOG.md"><img alt="Version" src="https://img.shields.io/badge/dynamic/toml?url=https%3A%2F%2Fraw.githubusercontent.com%2FCrisLottz%2Fwifi-recon-audit%2Fmain%2Fpyproject.toml&query=%24.project.version&prefix=v&label=version&style=flat-square&color=8C1D33"></a>
+  <a href="LICENSE"><img alt="License: MIT" src="https://img.shields.io/github/license/CrisLottz/wifi-recon-audit?label=license&style=flat-square&color=8C1D33"></a>
+  <a href="https://www.python.org"><img alt="Python: 3.10+" src="https://img.shields.io/badge/Python-3.10%2B-8C1D33?style=flat-square"></a>
+  <a href="#install"><img alt="works on: Windows | Linux | macOS" src="https://img.shields.io/badge/works%20on-Windows%20%7C%20Linux%20%7C%20macOS-8C1D33?style=flat-square"></a>
+</p>
+
+<p align="center">
+  <a href="https://www.python.org"><img alt="Python" src="https://img.shields.io/badge/Python-2A2E35?style=for-the-badge&logo=python&logoColor=ECE7DC"></a>
+  <a href="https://scapy.net"><img alt="Scapy" src="https://img.shields.io/badge/Scapy-2A2E35?style=for-the-badge"></a>
+  <a href="https://opencv.org"><img alt="OpenCV" src="https://img.shields.io/badge/OpenCV-2A2E35?style=for-the-badge&logo=opencv&logoColor=ECE7DC"></a>
+  <img alt="ONVIF · RTSP" src="https://img.shields.io/badge/ONVIF%20%C2%B7%20RTSP-2A2E35?style=for-the-badge">
+  <img alt="mDNS · SSDP" src="https://img.shields.io/badge/mDNS%20%C2%B7%20SSDP-2A2E35?style=for-the-badge">
+</p>
+
+<p align="center">
+  <a href="#️-authorization-and-scope">Authorization</a> ·
+  <a href="#install">Install</a> ·
+  <a href="#gui">GUI</a> ·
+  <a href="#usage">Usage</a> ·
+  <a href="#roadmap">Roadmap</a> ·
+  <a href="CHANGELOG.md">Changelog</a>
+</p>
 
 A portable, Python toolkit for auditing a Wi-Fi network **you own or are
 explicitly authorized to assess** — map the connected devices, fingerprint
