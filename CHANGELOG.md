@@ -5,6 +5,7 @@ Versions are `MAJOR.MINOR.PATCH`, newest first. The number is the one in `pyproj
 ## Unreleased
 
 - The README opens with the project's logo, badges and links.
+- The logo and the social preview card have a style of their own: a green phosphor radar (#50).
 
 ## 0.1.0 — 2026-12-19
 
